@@ -46,7 +46,7 @@ def test_both_readmes_have_the_same_shape():
 def test_english_readme_keeps_korean_to_the_language_row_and_the_local_question():
     korean = [l for l in EN.read_text().splitlines() if re.search("[가-힣]", l)]
     assert len(korean) == 2
-    assert korean[0].startswith("[한국어](README.md) | English")      # the row grows when addresses are set
+    assert korean[0].startswith("[한국어](README.md) | English")      # the row grows when the video address is set
     assert "scripts/run_local.py" in korean[1] and korean[1] in KO.read_text()      # the demo's Korean question, as verified
 
 
@@ -88,4 +88,5 @@ def test_the_english_figure_is_there():
 
 def test_license_and_links_file():
     assert "MIT No Attribution" in (REPO / "LICENSE").read_text()
-    assert json.loads((REPO / "links.json").read_text()) == {"repo": "", "deck": "", "video": ""}
+    links = json.loads((REPO / "links.json").read_text())      # addresses are filled in by scripts/set_links.py
+    assert set(links) == {"repo", "video"} and all(isinstance(v, str) for v in links.values())

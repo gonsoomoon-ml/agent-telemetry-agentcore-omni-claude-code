@@ -37,4 +37,4 @@ DECK_WEB=<deck-web 스킬의 폴더> bash deck/publish.sh
 
 ## 주소 넣기
 
-리포, 덱, YouTube 영상의 주소는 `uv run python scripts/set_links.py --repo URL --deck URL --video URL`로 README 두 개와 덱에 넣습니다(`links.json`에 함께 적힙니다). `--video`를 주면 3장의 플레이어가 YouTube 플레이어로 바뀝니다.
+리포와 YouTube 영상의 주소는 `uv run python scripts/set_links.py --repo URL --video URL`로 README 두 개와 덱에 넣습니다(`links.json`에 함께 적힙니다). `--video`를 주면 3장의 플레이어가 YouTube 플레이어로 바뀝니다. 덱의 주소는 리포의 파일에 적지 않습니다. 공개 리포용 커밋 검사가 CloudFront 주소를 막기 때문이며, 덱의 주소는 `gh repo edit --homepage <덱의 주소>`로 리포의 About에 넣습니다.

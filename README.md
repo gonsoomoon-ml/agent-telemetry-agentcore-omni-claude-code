@@ -3,7 +3,7 @@
 **AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다**
 
 <!-- links:start -->
-한국어 | [English](README.en.md)
+한국어 | [English](README.en.md) | 웹 덱: 이 리포의 About에 있는 링크
 <!-- links:end -->
 
 AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입니다.
@@ -110,6 +110,7 @@ uv run python scripts/destroy.py                           # 데모가 만든 �
 - `scripts/destroy.py`는 묻지 않고 바로 지웁니다. 이름으로 찾아 지우므로(Runtime `agenttelemetry_*`, 역할 `agenttelemetry-*-agent`, 버킷 `agenttelemetry-code-*`, Runtime의 로그 그룹, 경보 `agenttelemetry-code-agent-input-tokens`) 같은 계정에서 다른 사람이 배포한 이 데모도 함께 지워집니다. 그래서 한 계정에는 이 데모를 한 벌만 배포합니다.
 - Claude Code가 플러그인의 도구로 다른 이름의 경보를 만들었다면 `destroy.py`는 그 경보를 지우지 않습니다. Omni에서 직접 지웁니다. 트레이스 데이터는 CloudWatch에 남습니다.
 - 경보에는 알림 채널을 연결하지 않습니다. 상태만 바뀝니다.
+- `scripts/set_links.py`는 이 리포를 공개한 사람이 쓰는 도구입니다. 리포와 YouTube 영상의 주소를 이 README와 영어 README, 덱에 넣습니다. 덱의 주소는 리포의 파일에 적지 않고 이 리포의 About에 둡니다.
 
 ## `deploy`가 만드는 것
 

@@ -3,7 +3,7 @@
 **Deploy on AgentCore Runtime, find with CloudWatch Omni, fix with Claude Code**
 
 <!-- links:start -->
-[한국어](README.md) | English
+[한국어](README.md) | English | Web deck: the link in this repo's About
 <!-- links:end -->
 
 A demo of agent telemetry with Amazon Bedrock AgentCore and CloudWatch Omni.
@@ -102,6 +102,7 @@ uv run python scripts/destroy.py                           # deletes everything 
 - `scripts/destroy.py` deletes without asking. It finds resources by name (Runtimes `agenttelemetry_*`, roles `agenttelemetry-*-agent`, buckets `agenttelemetry-code-*`, the Runtimes' log groups, the alert `agenttelemetry-code-agent-input-tokens`), so it also deletes a copy of this demo that someone else deployed in the same account. Deploy only one copy of this demo per account.
 - If Claude Code created an alert with another name through the plugin's tools, `destroy.py` does not delete it. Delete it in Omni yourself. Trace data stays in CloudWatch.
 - The alert has no notification channel. Only its state changes.
+- `scripts/set_links.py` is for whoever publishes this repo. It writes the repo and YouTube addresses into this README, the Korean README and the deck. The deck's own address is not written to the repo's files; it is in this repo's About.
 
 ## What `deploy` creates
 

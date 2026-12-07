@@ -72,7 +72,10 @@ def test_the_copies_match_their_sources():
 
 
 def test_the_player_and_the_repo_link_can_be_found():
-    assert HTML.count('id="player"') == 1 and HTML.count('id="repo-link"') == 1 and 'poster="poster.png"' in HTML
+    player = re.search(r'<div id="player">(.*?)</div>', HTML, re.S).group(1)
+    assert HTML.count('id="player"') == 1 and HTML.count('id="repo-link"') == 1
+    assert ('<video' in player and 'poster="poster.png"' in player) or \
+        ('<iframe' in player and 'referrerpolicy="strict-origin-when-cross-origin"' in player)
 
 
 def test_the_deck_holds_no_private_values():
