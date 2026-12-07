@@ -32,13 +32,17 @@ def main() -> None:
     if "doc_agent" not in current.get("runtimes", {}):
         say("deploy first: the document agent is not in .demo-state.json")
         sys.exit(1)
+    failed = 0
     for question in QUESTIONS if args.all else [by_id(args.id)]:
         try:
             record = invoking.invoke(question, current)
         except Exception as error:  # a traceback could print an ARN; say() masks the account
             say(f"{question.id} FAILED: {type(error).__name__}: {error}")
+            failed += 1
             continue
         say(line(record))
+    if failed:  # a shell chain or an agent reads the exit code
+        sys.exit(1)
 
 
 if __name__ == "__main__":
