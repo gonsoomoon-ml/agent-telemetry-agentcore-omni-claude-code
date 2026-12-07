@@ -1,0 +1,12 @@
+[project]
+name = "agent-telemetry-agentcore-omni-claude-code"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["boto3>=1.44.19"]
+
+[dependency-groups]
+dev = ["pytest", "strands-agents==1.65.0", "bedrock-agentcore==1.27.0"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "agents/code_agent", "agents/doc_agent"]
+testpaths = ["tests"]
