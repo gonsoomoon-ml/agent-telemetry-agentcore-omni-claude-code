@@ -195,23 +195,28 @@ def _error_kind(error: Exception) -> str:
 
 
 def _destroy_alert(state_: dict, deleted: list[str]) -> None:
-    """The Omni alert: the one in the state file, else every alert with the demo's name in every space.
+    """The Omni alerts, in two passes: first the one in the state file, then every alert with the demo's name
+    in every space (one made again after the state file was lost has the same name and another ID).
 
-    Only a failed lookup without a stored alert (an account that does not use Omni) is passed over, with the line
+    Only a failed lookup by name (an account that does not use Omni) is passed over, with the line
     "alert not checked (...)". An alert that was found or stored and cannot be deleted stops destroy here."""
+    if "alert" in state_:
+        try:
+            omni.delete_alerts(state_, omni.alerts_to_delete(state_))
+        except (ClientError, BotoCoreError) as e:
+            raise RuntimeError(f"alert not deleted: {_error_kind(e)}") from None
+        state.save(state_)  # a later step can fail: the state file must not name an alert that is gone
+        deleted.append(f"alert {config.ALERT_NAME}")
     try:
-        found = omni.alerts_to_delete(state_)
+        found = omni.alerts_to_delete(state_)  # state_ holds no alert now: the lookup by name
     except (ClientError, BotoCoreError) as e:
         deleted.append(f"{ALERT_NOT_CHECKED} ({_error_kind(e)})")
         return
-    stored = "alert" in state_
     try:
         if omni.delete_alerts(state_, found):
             deleted.append(f"alert {config.ALERT_NAME}")
     except (ClientError, BotoCoreError) as e:
         raise RuntimeError(f"alert not deleted: {_error_kind(e)}") from None
-    if stored:  # a later step can fail: the state file must not name an alert that is gone
-        state.save(state_)
 
 
 def _destroy_runtimes(deleted: list[str]) -> None:

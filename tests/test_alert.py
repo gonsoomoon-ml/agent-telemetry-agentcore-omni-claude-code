@@ -151,3 +151,11 @@ def test_a_later_destroy_failure_leaves_no_deleted_alert_in_the_state_file(fake_
         destroy(state.load())
     assert fake_aws.omni.alerts == {} and state.load() == {"bucket": "bucket"}
     assert state.STATE_PATH.stat().st_mode & 0o777 == 0o600
+
+
+def test_one_destroy_removes_a_stored_alert_and_a_lost_one_of_the_same_name(fake_aws):  # noqa: F811
+    omni.create_alert({}, 20000, omni=fake_aws.omni)                # made, and then the state file was lost
+    st = {}; omni.create_alert(st, 20000, omni=fake_aws.omni)       # made again: same name, a new ID, stored
+    deleted = destroy(st)
+    assert fake_aws.omni.alerts == {} and "alert" not in st
+    assert deleted[0] == "alert agenttelemetry-code-agent-input-tokens"
