@@ -194,16 +194,30 @@ def find_alerts(space_id: str, omni=None) -> list[str]:
             return ids
 
 
+def alert_spaces(omni=None) -> list[str]:
+    """Where to look for the demo's alerts without a stored one: OMNI_SPACE_ID when set, else every space,
+    through every page. Deleting needs no profile."""
+    if os.environ.get("OMNI_SPACE_ID"):
+        return [os.environ["OMNI_SPACE_ID"]]
+    client, ids, token = omni or omni_client(), [], None
+    while True:
+        page = client.list_spaces(**({"nextToken": token} if token else {}))
+        ids += [s["spaceId"] for s in page.get("items", [])]
+        token = page.get("nextToken")
+        if not token:
+            return ids
+
+
 def delete_alert(state: dict, omni=None) -> bool:
     """Delete the alert recorded in `state` (and drop it from `state`); without one, every alert named
-    config.ALERT_NAME in the space. False when there was none to delete."""
+    config.ALERT_NAME in each space of alert_spaces. False when there was none to delete."""
     client = omni or omni_client()
     if "alert" in state:
-        space_id, ids = state["alert"]["space_id"], [state["alert"]["id"]]
+        found = [(state["alert"]["space_id"], state["alert"]["id"])]
     else:
-        space_id, _ = space_and_profile(client)
-        ids = find_alerts(space_id, client)
-    for alert_id in ids:  # DeleteAlert gives no error for an alert that is already gone
+        found = [(space_id, alert_id) for space_id in alert_spaces(client)
+                 for alert_id in find_alerts(space_id, client)]
+    for space_id, alert_id in found:  # DeleteAlert gives no error for an alert that is already gone
         client.delete_alert(spaceId=space_id, alertId=alert_id)
     state.pop("alert", None)
-    return bool(ids)
+    return bool(found)

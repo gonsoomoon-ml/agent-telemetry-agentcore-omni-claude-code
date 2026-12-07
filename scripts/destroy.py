@@ -15,9 +15,10 @@ def main() -> None:
     except Exception as error:  # a traceback could print an ARN; say() masks the account
         say(f"FAILED: {type(error).__name__}: {error}")
         sys.exit(1)
+    notes = [line for line in deleted if line.startswith(aws_resources.ALERT_NOT_CHECKED)]
     for line in deleted:
-        say(f"deleted {line}")
-    say(f"done: {len(deleted)} deleted")
+        say(line if line in notes else f"deleted {line}")
+    say(f"done: {len(deleted) - len(notes)} deleted")
 
 
 if __name__ == "__main__":

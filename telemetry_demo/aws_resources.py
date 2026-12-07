@@ -15,6 +15,7 @@ CREATE_TRIES, CREATE_STEP = 8, 15  # a new role takes a while before the service
 READY_TIMEOUT, READY_STEP = 900, 10
 GONE_TIMEOUT, GONE_STEP = 300, 10
 POLICY_NAME = "agent"
+ALERT_NOT_CHECKED = "alert not checked"  # a line of destroy's list that is not a deleted resource
 
 
 def _client(name: str):
@@ -188,16 +189,25 @@ def _missing(call, *missing_codes: str) -> bool:
         raise
 
 
+def _error_kind(error: Exception) -> str:
+    """The class name, and the code of a ClientError: never the message, which can hold the space ID."""
+    return f"ClientError {_code(error)}" if isinstance(error, ClientError) else type(error).__name__
+
+
 def _destroy_alert(state_: dict, deleted: list[str]) -> None:
-    """The Omni alert: the one in the state file, else every alert with the demo's name. A failure names this
-    step and the error's kind and code only: an Omni message can hold the space ID."""
+    """The Omni alert: the one in the state file, else every alert with the demo's name in every space.
+
+    A stored alert that cannot be deleted stops destroy here (the state file keeps it). Without a stored alert,
+    a lookup that fails (an account that does not use Omni) leaves the line "alert not checked (...)" and
+    destroy goes on."""
+    stored = "alert" in state_
     try:
         if omni.delete_alert(state_):
             deleted.append(f"alert {config.ALERT_NAME}")
-    except ClientError as e:
-        raise RuntimeError(f"alert not deleted: ClientError {_code(e)}") from None
-    except BotoCoreError as e:
-        raise RuntimeError(f"alert not deleted: {type(e).__name__}") from None
+    except (ClientError, BotoCoreError) as e:
+        if stored:
+            raise RuntimeError(f"alert not deleted: {_error_kind(e)}") from None
+        deleted.append(f"{ALERT_NOT_CHECKED} ({_error_kind(e)})")
 
 
 def _destroy_runtimes(deleted: list[str]) -> None:

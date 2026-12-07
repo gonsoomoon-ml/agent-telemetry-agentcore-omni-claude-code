@@ -190,12 +190,18 @@ class FakeOmni(_Recorder):
         super().__init__()
         self.spaces = [f"space-{n}" for n in range(1, spaces + 1)]
         self.alerts = {}  # alert id -> {"name", "spaceId"}
+        self.space_page = None  # spaces per list_spaces page; None: all on one page
 
     def list_spaces(self, **kw):
+        """All spaces on one page (as the account showed), or `space_page` per page with a nextToken."""
         self._call("list_spaces", kw)
-        return {"items": [{"spaceId": s, "name": f"{s}-name", "status": "ACTIVE", "region": "us-west-2",
-                           "spaceArn": f"arn:aws:cloudwatchomni:us-west-2:123456789012:space/{s}"}
-                          for s in self.spaces]}
+        items = [{"spaceId": s, "name": f"{s}-name", "status": "ACTIVE", "region": "us-west-2",
+                  "spaceArn": f"arn:aws:cloudwatchomni:us-west-2:123456789012:space/{s}"} for s in self.spaces]
+        size, start = self.space_page or len(items) or 1, int(kw.get("nextToken", 0))
+        page = {"items": items[start:start + size]}
+        if start + size < len(items):
+            page["nextToken"] = str(start + size)
+        return page
 
     def list_access_profiles(self, **kw):
         self._call("list_access_profiles", kw)

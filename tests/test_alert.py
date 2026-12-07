@@ -82,3 +82,47 @@ def test_a_recorded_alert_that_is_already_gone_is_dropped():
     fake, st = FakeOmni(spaces=1), {"alert": {"id": "alert-abcdefghij", "space_id": "space-1"}}
     omni.delete_alert(st, omni=fake)
     assert "alert" not in st and fake.count("delete_alert") == 1
+
+
+def test_delete_without_state_looks_in_every_space():
+    fake = FakeOmni(spaces=2)
+    fake.space_page = 1
+    fake.create_alert(**omni.alert_request("space-2", "profile-async", 1))
+    fake.create_alert(**{**omni.alert_request("space-2", "profile-async", 1), "name": "someone-elses"})
+    assert omni.alert_spaces(omni=fake) == ["space-1", "space-2"]
+    assert omni.delete_alert({}, omni=fake) is True
+    assert [a["name"] for a in fake.alerts.values()] == ["someone-elses"]
+
+
+def test_delete_without_any_space_finds_nothing():
+    fake = FakeOmni(spaces=0)
+    assert omni.delete_alert({}, omni=fake) is False and fake.count("delete_alert") == 0
+
+
+def test_the_space_variable_alone_is_enough_to_delete(monkeypatch):
+    monkeypatch.setenv("OMNI_SPACE_ID", "space-2")
+    fake = FakeOmni(spaces=0)
+    fake.create_alert(**omni.alert_request("space-2", "profile-async", 1))
+    assert omni.delete_alert({}, omni=fake) is True and fake.alerts == {} and fake.count("list_spaces") == 0
+
+
+def _refuse(**kw):
+    raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": "no access to space-1"}}, "ListSpaces")
+
+
+def test_destroy_goes_on_when_the_alert_lookup_fails(fake_aws):  # noqa: F811
+    fake_aws.control.add("agenttelemetry_code_agent")
+    fake_aws.omni.list_spaces = _refuse
+    deleted = destroy({})
+    assert deleted[0] == "alert not checked (ClientError AccessDeniedException)"
+    assert "Runtime agenttelemetry_code_agent" in deleted and fake_aws.control.runtimes == {}
+
+
+def test_destroy_stops_when_a_stored_alert_cannot_be_deleted(fake_aws):  # noqa: F811
+    fake_aws.control.add("agenttelemetry_code_agent")
+    st = {}; omni.create_alert(st, 20000, omni=fake_aws.omni)
+    fake_aws.omni.delete_alert = _refuse
+    before = fake_aws.left()
+    with pytest.raises(RuntimeError, match="^alert not deleted: ClientError AccessDeniedException$"):
+        destroy(st)
+    assert "alert" in st and fake_aws.left() == before and fake_aws.control.count("list_agent_runtimes") == 0
