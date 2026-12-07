@@ -371,9 +371,11 @@ const a = process.argv, opt = n => a[a.indexOf(n) + 1], out = opt('--out'), name
 const ok = process.env.FAKE_OK !== 'no', skip = process.env.FAKE_SKIP || '';
 const page = JSON.parse(fs.readFileSync(process.env.DEMO_VIDEO_OUT + '/session/state.json', 'utf8')).omni + '/home/';
 console.log(`[1.0s] load ${page} for 123456789012 (1234-5678-9012) someone-private`);
-fs.writeFileSync(`${out}/${name}.camlog.json`, JSON.stringify({ name, url: opt('--url'), ok, errors: [], duration_s: 2,
-  log: [{ t: 1, kind: 'load', url: page }, { t: 1.5, kind: 'shot', key: 'wide' }] }));
-if (!skip.includes('texts')) fs.writeFileSync(`${out}/${name}.texts.txt`, '== 1.5 wide\\nTotal traces 18\\n');
+const camlog = JSON.stringify({ name, url: opt('--url'), ok, errors: [], duration_s: 2,
+  log: [{ t: 1, kind: 'load', url: page }, { t: 1.5, kind: 'shot', key: 'wide' }] });
+fs.writeFileSync(`${out}/${name}.camlog.json`, process.env.FAKE_CAMLOG === 'truncated' ? camlog.slice(0, 40) : camlog);
+const shown = process.env.FAKE_TEXT || 'Total traces 18';
+if (!skip.includes('texts')) fs.writeFileSync(`${out}/${name}.texts.txt`, `== 1.5 wide\\n${shown}\\n`);
 if (!skip.includes('frametext')) fs.writeFileSync(`${out}/${name}.frametext.txt`, '== 1.5 wide\\nTotal traces 18\\n');
 fs.writeFileSync(`${out}/${name}.webm`, 'video');
 if (!ok) fs.writeFileSync(`${out}/${name}.error.png`, 'picture');
@@ -419,6 +421,28 @@ def test_a_failed_console_or_omni_take_keeps_no_video_and_no_error_picture(tmp_p
 def test_a_console_take_without_one_of_its_text_files_fails(tmp_path, skip):
     r = run_take("00-probe-console", tmp_path, FAKE_SKIP=skip)
     assert r.returncode == 1 and f"no 00-probe-console.{skip}.txt" in r.stdout
+
+
+def test_a_take_failed_by_its_text_check_says_why_and_keeps_no_text_file(tmp_path):
+    r = run_take("00-probe-console", tmp_path, FAKE_TEXT="Account 123456789012")
+    raw = tmp_path / "out" / "raw"
+    assert r.returncode == 1 and "2: 12-digit number" in r.stdout and "123456789012" not in r.stdout
+    assert [f.name for f in raw.iterdir()] == ["00-probe-console.camlog.json"]          # only the masked camlog stays
+
+
+def test_a_text_file_of_an_earlier_run_does_not_count_for_a_new_one(tmp_path):
+    raw = tmp_path / "out" / "raw"; raw.mkdir(parents=True)
+    (raw / "00-probe-console.texts.txt").write_text("== 1.0 wide\nTotal traces 18\n")   # no video beside it
+    r = run_take("00-probe-console", tmp_path, FAKE_SKIP="texts")
+    assert r.returncode == 1 and "no 00-probe-console.texts.txt" in r.stdout
+    assert (raw / "old").is_dir() and not (raw / "00-probe-console.texts.txt").exists()
+
+
+def test_a_take_whose_camlog_cannot_be_read_keeps_no_video_and_no_error_picture(tmp_path):
+    r = run_take("01-probe-omni", tmp_path, FAKE_OK="no", FAKE_CAMLOG="truncated")
+    raw = tmp_path / "out" / "raw"
+    assert r.returncode != 0 and "camlog cannot be read" in r.stdout
+    assert not [f for f in raw.iterdir() if f.suffix in (".webm", ".png") or f.name.endswith(".txt")]
 
 
 def test_a_console_take_with_both_text_files_clean_passes(tmp_path):

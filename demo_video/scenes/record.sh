@@ -18,8 +18,9 @@
 # prints the shots, the notes and any shot whose selector matched nothing, and looks for an account number, an e-mail
 # address, an access key ID or a private word in both text files (lib/check_texts.sh, which prints only the line
 # numbers and kinds); a console or omni take without one of them fails. Exit 0 when the storyboard ended well, nothing
-# was missing and nothing was found; else 1, and a console or omni take that fails keeps no video and no error picture
-# (they may show a sign-in page with the account number).
+# was missing and nothing was found; else 1, and a console or omni take that fails keeps no video, no error picture
+# and no text file (they may show a sign-in page with the account number; the check's findings are printed first).
+# Every file of an earlier run of the take is moved to raw/old/ before the recorder starts.
 # Everything it reads and writes under demo_video/out/ (raw/, session/) is under DEMO_VIDEO_OUT when that is set
 # (the tests point it at a temporary folder); the messages name the default paths.
 # Needs DEMO_VIDEO_PLUGIN (the plugin's scripts folder) and PLAYWRIGHT_ROOT (a folder with node_modules/playwright).
@@ -92,10 +93,15 @@ for s in "${surfaces[@]}"; do [ "$s" = shell ] || private=true; done
 
 raw="$out/raw"
 mkdir -p "$raw"
-if [ -e "$raw/$take.webm" ]; then
+# every file of an earlier run of this take goes aside first, whether or not it left a video: a check of this run
+# looks only at files this run wrote
+EXTS="webm camlog.json texts.txt frametext.txt error.png"
+earlier=false
+for ext in $EXTS; do [ -e "$raw/$take.$ext" ] && earlier=true; done
+if $earlier; then
   mkdir -p "$raw/old"
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  for ext in webm camlog.json texts.txt frametext.txt error.png; do
+  for ext in $EXTS; do
     [ -e "$raw/$take.$ext" ] && mv "$raw/$take.$ext" "$raw/old/$take-$stamp.$ext"
   done
   echo "the take recorded before is in demo_video/out/raw/old/ ($take-$stamp.*)"
@@ -115,6 +121,22 @@ mask() {
     for my $w (@w) { s/\Q$w\E/<private>/gi }
     s/(?<![0-9])[0-9]{12}(?![0-9])/<12 digits>/g; s/(?<![0-9])[0-9]{4}-[0-9]{4}-[0-9]{4}(?![0-9])/<account>/g'
 }
+# A console or Omni take that does not end well may have filmed a sign-in page (Omni's shows the account number):
+# on every exit from here with a status other than 0 (a jq or any other failure included), what holds the screen's
+# content goes: the video, the error picture and the two text files (the check has printed its findings, kinds only,
+# before). The camlog stays: it is masked.
+forget_failed_take() {
+  local rc=$?
+  if $private && [ "$rc" -ne 0 ]; then
+    for ext in webm error.png texts.txt frametext.txt; do
+      if [ -e "$raw/$take.$ext" ]; then
+        rm -f "$raw/$take.$ext"; echo "deleted $take.$ext: a failed console or Omni take is not kept"
+      fi
+    done
+  fi
+  return "$rc"
+}
+trap forget_failed_take EXIT
 status=0
 node "$plugin/record_demo.mjs" --url "${url[${surfaces[0]}]}" --storyboard "$here/$take/storyboard.mjs" --name "$take" \
   --out "$raw" --max-seconds "$max" --playwright-root "$PLAYWRIGHT_ROOT" --lang "$lang" 2>&1 | mask || status=$?
@@ -122,12 +144,18 @@ node "$plugin/record_demo.mjs" --url "${url[${surfaces[0]}]}" --storyboard "$her
 camlog="$raw/$take.camlog.json"
 if [ -f "$camlog" ]; then
   mask <"$camlog" >"$camlog.masked" && mv "$camlog.masked" "$camlog"
-  echo "== $take: $(jq -r '"\(.duration_s | floor) s, ok \(.ok), page errors \(.errors | length)"' "$camlog")"
-  jq -r '.log[] | if .kind == "shot" then "\(.t)\tshot \(.key)\(if .label then "\t" + .label else "" end)\(if .missing then "\tMISSING: the selector matched nothing" else "" end)"
-                 else "\(.t)\t\(.kind)\(if .message then "\t" + .message else "" end)" end' "$camlog"
-  missing="$(jq -r '[.log[] | select(.missing) | .key] | join(" ")' "$camlog")"
-  [ -z "$missing" ] || { echo "missing: $missing"; status=1; }
-  [ "$(jq -r .ok "$camlog")" = true ] || status=1
+  if summary="$(jq -r '"\(.duration_s | floor) s, ok \(.ok), page errors \(.errors | length)"' "$camlog")" &&
+     shots="$(jq -r '.log[] | if .kind == "shot" then "\(.t)\tshot \(.key)\(if .label then "\t" + .label else "" end)\(if .missing then "\tMISSING: the selector matched nothing" else "" end)"
+                     else "\(.t)\t\(.kind)\(if .message then "\t" + .message else "" end)" end' "$camlog")" &&
+     missing="$(jq -r '[.log[] | select(.missing) | .key] | join(" ")' "$camlog")" &&
+     ok="$(jq -r .ok "$camlog")"; then
+    echo "== $take: $summary"
+    [ -z "$shots" ] || printf '%s\n' "$shots"
+    [ -z "$missing" ] || { echo "missing: $missing"; status=1; }
+    [ "$ok" = true ] || status=1
+  else
+    echo "the camlog cannot be read: the recorder did not finish well"; status=1
+  fi
 else
   echo "no camlog: the recorder did not finish"; status=1
 fi
@@ -139,10 +167,4 @@ for kind in texts frametext; do
   elif $private; then echo "no $take.$kind.txt: a console or Omni take is not checked without it"; status=1
   fi
 done
-# a console or Omni take that did not end well may have filmed a sign-in page (Omni's shows the account number)
-if $private && [ "$status" -ne 0 ]; then
-  for ext in webm error.png; do
-    [ -e "$raw/$take.$ext" ] && rm -f "$raw/$take.$ext" && echo "deleted $take.$ext: a failed console or Omni take is not kept"
-  done
-fi
-exit "$status"
+exit "$status"   # forget_failed_take runs on the way out
