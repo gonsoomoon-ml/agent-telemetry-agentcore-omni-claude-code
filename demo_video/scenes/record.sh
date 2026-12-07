@@ -17,9 +17,11 @@
 # prints and its camlog are masked: the Omni hosts, 12-digit numbers, NNNN-NNNN-NNNN and the private words. Then this
 # prints the shots, the notes and any shot whose selector matched nothing, and looks for an account number, an e-mail
 # address, an access key ID or a private word in both text files (lib/check_texts.sh, which prints only the line
-# numbers and kinds); a console or omni take without one of them fails. Exit 0 when the storyboard ended well, nothing
-# was missing and nothing was found; else 1, and a console or omni take that fails keeps no video, no error picture
-# and no text file (they may show a sign-in page with the account number; the check's findings are printed first).
+# numbers and kinds; it looks for the host's name too); a console or omni take without texts.txt, and any take without
+# frametext.txt, fails. Exit 0 when the storyboard ended well, nothing was missing and nothing was found; else 1. A
+# console or omni take that fails keeps no video, no error picture and no text file (they may show a sign-in page with
+# the account number; the check's findings are printed first), and neither does a take of any surface whose text check
+# failed; a shell take that fails for another reason keeps its files (the storyboard is mended with them).
 # Every file of an earlier run of the take is moved to raw/old/ before the recorder starts.
 # Everything it reads and writes under demo_video/out/ (raw/, session/) is under DEMO_VIDEO_OUT when that is set
 # (the tests point it at a temporary folder); the messages name the default paths.
@@ -124,13 +126,17 @@ mask() {
 # A console or Omni take that does not end well may have filmed a sign-in page (Omni's shows the account number):
 # on every exit from here with a status other than 0 (a jq or any other failure included), what holds the screen's
 # content goes: the video, the error picture and the two text files (the check has printed its findings, kinds only,
-# before). The camlog stays: it is masked.
+# before). The same for a take of any surface whose text check failed (text_failed): its screens showed something
+# private. The camlog stays: it is masked.
+text_failed=false
 forget_failed_take() {
   local rc=$?
-  if $private && [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne 0 ] && { $private || $text_failed; }; then
     for ext in webm error.png texts.txt frametext.txt; do
       if [ -e "$raw/$take.$ext" ]; then
-        rm -f "$raw/$take.$ext"; echo "deleted $take.$ext: a failed console or Omni take is not kept"
+        rm -f "$raw/$take.$ext"
+        if $private; then echo "deleted $take.$ext: a failed console or Omni take is not kept"
+        else echo "deleted $take.$ext: a take that failed its text check is not kept"; fi
       fi
     done
   fi
@@ -160,10 +166,11 @@ else
   echo "no camlog: the recorder did not finish"; status=1
 fi
 # the text check: the storyboard's texts (one per shot and every Claude Code screen) and the recorder's frame text;
-# a console or Omni take needs both
+# a console or Omni take needs both; every take needs the frame text (the recorder always writes it)
 for kind in texts frametext; do
   f="$raw/$take.$kind.txt"
-  if [ -f "$f" ]; then "$here/lib/check_texts.sh" "$f" || status=1
+  if [ -f "$f" ]; then "$here/lib/check_texts.sh" "$f" || { status=1; text_failed=true; }
+  elif [ "$kind" = frametext ]; then echo "no $take.$kind.txt: a take is not checked without it"; status=1
   elif $private; then echo "no $take.$kind.txt: a console or Omni take is not checked without it"; status=1
   fi
 done

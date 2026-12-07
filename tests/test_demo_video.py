@@ -281,7 +281,7 @@ def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_on
     texts.write_text("== 1.0 shell\n운영자 $ ls\n")
     r = run()
     assert (r.returncode, r.stdout) == (
-        0, "texts: no account number, e-mail address, access key ID or private word in 1 screens\n")
+        0, "texts: no account number, e-mail address, access key ID, host name or private word in 1 screens\n")
 
 
 def run_check(tmp_path, text, words=""):
@@ -374,9 +374,9 @@ console.log(`[1.0s] load ${page} for 123456789012 (1234-5678-9012) someone-priva
 const camlog = JSON.stringify({ name, url: opt('--url'), ok, errors: [], duration_s: 2,
   log: [{ t: 1, kind: 'load', url: page }, { t: 1.5, kind: 'shot', key: 'wide' }] });
 fs.writeFileSync(`${out}/${name}.camlog.json`, process.env.FAKE_CAMLOG === 'truncated' ? camlog.slice(0, 40) : camlog);
-const shown = process.env.FAKE_TEXT || 'Total traces 18';
+const shown = process.env.FAKE_TEXT || 'Total traces 18', frameShown = process.env.FAKE_FRAMETEXT || 'Total traces 18';
 if (!skip.includes('texts')) fs.writeFileSync(`${out}/${name}.texts.txt`, `== 1.5 wide\\n${shown}\\n`);
-if (!skip.includes('frametext')) fs.writeFileSync(`${out}/${name}.frametext.txt`, '== 1.5 wide\\nTotal traces 18\\n');
+if (!skip.includes('frametext')) fs.writeFileSync(`${out}/${name}.frametext.txt`, `== 1.5 wide\\n${frameShown}\\n`);
 fs.writeFileSync(`${out}/${name}.webm`, 'video');
 if (!ok) fs.writeFileSync(`${out}/${name}.error.png`, 'picture');
 process.exit(ok ? 0 : 1);
@@ -449,6 +449,60 @@ def test_a_console_take_with_both_text_files_clean_passes(tmp_path):
     r = run_take("00-probe-console", tmp_path)
     assert r.returncode == 0, r.stdout
     assert (tmp_path / "out" / "raw" / "00-probe-console.webm").exists()
+
+
+def test_the_text_check_fails_on_the_recording_host_s_name(tmp_path):
+    name = subprocess.run(["hostname"], capture_output=True, text=True).stdout.strip()
+    if len(name) < 4:
+        pytest.skip("the host name is under 4 characters")
+    r = run_check(tmp_path, f"ok line\nprompt on {name.upper()} $\n")
+    assert r.returncode == 1 and "2: host name" in r.stdout and name.lower() not in r.stdout.lower()
+
+
+def test_the_text_check_notes_the_home_folder_path_without_failing(tmp_path):
+    home = tmp_path / "somebody-home"; home.mkdir()
+    f = tmp_path / "t.txt"; f.write_text(f"cd {home}\nTotal traces 18\n")
+    r = subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(f)],
+                       env=isolated(tmp_path, HOME=str(home)), capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout
+    assert "note: 1 line(s) show the home folder path" in r.stdout and str(home) not in r.stdout
+    assert r.stdout.splitlines()[-1].startswith("texts: no account number")
+
+
+def shell_take(tmp_path, **extra):
+    """record.sh on a copy of the scripts with a 'shell' take (the repo has none yet), a stand-in curl that lets the
+    shell answer and the stand-in recorder; all under tmp_path."""
+    import shutil
+    scenes = tmp_path / "copy" / "demo_video" / "scenes"
+    shutil.copytree(SCENES / "lib", scenes / "lib")
+    shutil.copy(SCENES / "record.sh", scenes / "record.sh")
+    (scenes / "10-shell-take").mkdir()
+    (scenes / "10-shell-take" / "storyboard.mjs").write_text("export const surfaces = ['shell'];\n")
+    bin_ = tmp_path / "bin"; bin_.mkdir()
+    (bin_ / "curl").write_text("#!/bin/sh\nexit 0\n"); (bin_ / "curl").chmod(0o755)
+    env = private_take(tmp_path, **extra)
+    env["PATH"] = f"{bin_}:{env['PATH']}"
+    return subprocess.run([str(scenes / "record.sh"), "10-shell-take"], capture_output=True, text=True, env=env, timeout=60)
+
+
+def test_a_shell_take_failed_by_its_text_check_keeps_no_video_and_no_text_file(tmp_path):
+    r = shell_take(tmp_path, FAKE_FRAMETEXT="Account 123456789012")
+    raw = tmp_path / "out" / "raw"
+    assert r.returncode == 1 and "2: 12-digit number" in r.stdout and "123456789012" not in r.stdout
+    assert "a take that failed its text check is not kept" in r.stdout
+    assert [f.name for f in raw.iterdir()] == ["10-shell-take.camlog.json"]
+
+
+def test_a_shell_take_that_fails_for_another_reason_keeps_its_files(tmp_path):
+    r = shell_take(tmp_path, FAKE_OK="no")
+    raw = tmp_path / "out" / "raw"
+    assert r.returncode == 1 and "deleted" not in r.stdout
+    assert (raw / "10-shell-take.webm").exists() and (raw / "10-shell-take.error.png").exists()
+
+
+def test_a_shell_take_without_its_frame_text_fails(tmp_path):
+    r = shell_take(tmp_path, FAKE_SKIP="frametext")
+    assert r.returncode == 1 and "no 10-shell-take.frametext.txt: a take is not checked without it" in r.stdout
 
 
 def test_every_test_that_runs_record_sh_or_the_text_check_sets_the_output_folder():
