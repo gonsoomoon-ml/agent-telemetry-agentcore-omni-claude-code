@@ -20,8 +20,8 @@ def main() -> None:
     parser.add_argument("agent", choices=sorted(AGENTS))
     parser.add_argument("prompt")
     args = parser.parse_args()
-    os.environ.setdefault("MODEL_ID", config.MODEL_ID)
-    os.environ.setdefault("DEMO_REGION", config.REGION)
+    os.environ["MODEL_ID"] = os.environ.get("MODEL_ID") or config.MODEL_ID
+    os.environ["DEMO_REGION"] = config.REGION  # config already treats an empty value as unset
     name = AGENTS[args.agent]
     sys.path.insert(0, str(REPO / "agents" / name))
     module = importlib.import_module(name)

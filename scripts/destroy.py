@@ -1,4 +1,8 @@
-"""Remove everything the demo made, found by name: uv run python scripts/destroy.py"""
+"""Remove everything the demo made, found by name: uv run python scripts/destroy.py
+
+Deletes the two Runtimes, their roles, the bucket, the log groups and the alert at once, without asking.
+"""
+import argparse
 import sys
 from pathlib import Path
 
@@ -10,6 +14,8 @@ from telemetry_demo.masking import say  # noqa: E402
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.parse_args()
     try:
         deleted = aws_resources.destroy(state.load())
     except Exception as error:  # a traceback could print an ARN; say() masks the account

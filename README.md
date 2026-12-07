@@ -58,11 +58,11 @@ AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입
 설정은 환경 변수로 넘깁니다. `.env.example`을 `.env`로 복사해 채우고 셸에 읽어 들입니다. `.env`는 git에 올라가지 않습니다.
 
 ```bash
-cp .env.example .env    # 값을 채우고, 쓰지 않는 줄은 지웁니다
+cp .env.example .env    # 필요한 값을 채웁니다
 set -a; source .env; set +a
 ```
 
-- `DEMO_REGION`, `DEMO_MODEL_ID`: 줄을 지우면 기본값 `us-west-2`와 `us.anthropic.claude-sonnet-5-5`를 씁니다. 빈 값으로 두고 읽어 들이면 기본값이 쓰이지 않으므로 줄을 지웁니다.
+- `DEMO_REGION`, `DEMO_MODEL_ID`: 비워 두면 기본값 `us-west-2`와 `us.anthropic.claude-sonnet-5-5`를 씁니다.
 - `OMNI_SPACE_ID`, `OMNI_PROFILE_ID`: 경보를 만들 스페이스와 그 접근 프로필 `DefaultAccessProfileForAsyncWorkflows`의 ID입니다. 계정에 스페이스가 하나뿐이면 비워 두어도 스크립트가 찾습니다.
 
 ## 로컬에서 먼저 돌려 보기
@@ -96,6 +96,7 @@ uv run python scripts/destroy.py                           # 데모가 만든 �
 - `measure.py run`은 리포에 있는 측정 파일을 덮어씁니다. 다른 이름으로 남기려면 `--label`에 다른 이름을 줍니다(`compare`는 `before`와 `after`를 읽습니다).
 - `scripts/demo_state.py before`는 코드를 수정 전으로 되돌리고, `scripts/demo_state.py status`는 지금 상태를 출력합니다.
 - `scripts/alert.py delete`는 경보만 지웁니다. `destroy.py`도 경보를 지웁니다.
+- `scripts/destroy.py`는 묻지 않고 바로 지웁니다.
 - 경보에는 알림 채널을 연결하지 않습니다. 상태만 바뀝니다.
 
 ## Claude Code로 따라 하기

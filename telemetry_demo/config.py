@@ -8,8 +8,8 @@ from pathlib import Path
 import boto3
 
 PREFIX = "agenttelemetry"
-REGION = os.environ.get("DEMO_REGION", "us-west-2")
-MODEL_ID = os.environ.get("DEMO_MODEL_ID", "us.anthropic.claude-sonnet-5-5")
+REGION = os.environ.get("DEMO_REGION") or "us-west-2"  # empty counts as unset
+MODEL_ID = os.environ.get("DEMO_MODEL_ID") or "us.anthropic.claude-sonnet-5-5"
 ENVIRONMENT = "demo"
 AGENTS = ("code_agent", "doc_agent")  # deploy order
 REPO = Path(__file__).resolve().parent.parent

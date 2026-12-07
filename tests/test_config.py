@@ -1,4 +1,7 @@
+import importlib
 import re
+
+import pytest
 
 from telemetry_demo import config
 
@@ -18,3 +21,18 @@ def test_session_id_is_new_each_time_and_long_enough():
 def test_region_is_explicit(monkeypatch):
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
     assert config.session().region_name == "us-west-2"
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_empty_region_and_model_mean_the_default(value, monkeypatch):
+    for name in ("DEMO_REGION", "DEMO_MODEL_ID"):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    try:
+        module = importlib.reload(config)
+        assert module.REGION == "us-west-2" and module.MODEL_ID == "us.anthropic.claude-sonnet-5-5"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
