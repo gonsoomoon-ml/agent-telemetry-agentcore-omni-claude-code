@@ -4,6 +4,8 @@ caption's numbers come from its take's screen, and the demo itself never depends
 import copy
 import importlib.util
 import os
+import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 VIDEO = REPO / "demo_video"
 BUILD = VIDEO / "scripts" / "build.py"
 SCENES = VIDEO / "scenes"
+if not BUILD.exists(): pytest.skip("no demo_video folder in this checkout", allow_module_level=True)   # the demo stands without the video
 OK = "에이전트가 질문에 답합니다"                         # a caption that keeps every rule
 
 
@@ -244,3 +247,22 @@ def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_th
     r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
     assert (r.returncode, r.stdout) == (
         0, "texts: no 12-digit number, no e-mail address and no access key ID in 1 screens\n")
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    """Width and height from a PNG file's header (the IHDR chunk), without an image library."""
+    return struct.unpack(">II", path.read_bytes()[16:24])
+
+
+def test_the_figure_pictures_are_there_and_full_frame():
+    names = ["architecture-ko"] + [f"architecture-f{i}-ko" for i in (1, 2, 3)] + [f"chapter-{n}-f2-ko" for n in range(1, 6)]
+    for name in names:
+        assert png_size(REPO / "demo_video/assets" / f"{name}.png") == (1920, 1080), name
+
+
+def test_the_figure_says_what_the_script_says():
+    svg = (REPO / "demo_video/assets/architecture-ko.svg").read_text()
+    for text in ("문서 에이전트", "코드 에이전트", "Amazon Bedrock AgentCore Runtime", "Amazon CloudWatch", "CloudWatch Omni",
+                 "GenAI Observability", "Claude Code", "설계 질문 전달", "코드 에이전트 호출", "스팬 전송", "스팬 조회", "수정본 배포"):
+        assert text in svg, text
+    assert not re.search(r"(?<!\d)\d{12}(?!\d)", svg)
