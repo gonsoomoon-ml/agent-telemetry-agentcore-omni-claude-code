@@ -37,9 +37,33 @@ def test_the_results_slide_says_the_measured_medians():
     assert f"{round((b['total_tokens'] - a['total_tokens']) / b['total_tokens'] * 100)}%" in s and f"{int(b['runs'])}번" in s
 
 
+def medians():
+    return [json.loads((REPO / f"measurements/{x}.json").read_text()) for x in ("before", "after")]
+
+
+def test_each_table_row_holds_its_own_values():
+    """The row's text as the slide reads it (label, before, after, change), so a "4" elsewhere on the slide cannot pass."""
+    (b, a), s = [f["median"] for f in medians()], slides(HTML)[3]
+    rows = {"걸린 시간(초)": ("trace_seconds", "{:.1f}"), "총 토큰": ("total_tokens", "{:,}"), "도구 호출": ("tool_calls", "{:d}")}
+    for label, (k, fmt) in rows.items():
+        cast = (lambda v: int(v)) if k != "trace_seconds" else float
+        row = f"{label} {fmt.format(cast(b[k]))} {fmt.format(cast(a[k]))} {round((b[k] - a[k]) / b[k] * 100)}% 감소"
+        assert row in s, row
+
+
+def test_the_footnote_says_the_runs_and_the_date():
+    before, after = medians()
+    s = slides(HTML)[3]
+    assert int(after["median"]["runs"]) == int(before["median"]["runs"])
+    assert f"각각 {int(before['median']['runs'])}번" in s and before["at"][:10] in s and after["at"][:10] == before["at"][:10]
+
+
 def test_numbers_stay_on_the_results_slide():
-    b = json.loads((REPO / "measurements/before.json").read_text())["median"]
-    assert all(f"{b['total_tokens']:,}" not in s for i, s in enumerate(slides(HTML)) if i != 3)
+    """Seconds and tokens, before and after. The tool-call counts (39, 4) are too short to look for on other slides."""
+    values = [v for m in (f["median"] for f in medians()) for v in (f"{m['trace_seconds']:.1f}", f"{m['total_tokens']:,}")]
+    for i, s in enumerate(slides(HTML)):
+        if i != 3:
+            assert not [v for v in values if v in s], (i + 1, [v for v in values if v in s])
 
 
 def test_the_copies_match_their_sources():
@@ -61,6 +85,16 @@ def test_publish_masks_its_output_and_owns_its_bucket():
     assert "SITE=agenttelemetry-deck" in sh and "[0-9]{12}" in sh and "<ACCOUNT>" in sh and "set -euo pipefail" in sh
     assert not "agenttelemetry-deck-".startswith(config.BUCKET_PREFIX)
     assert subprocess.run(["bash", "-n", str(REPO / "deck/publish.sh")]).returncode == 0
+    upload, invalidate = sh.index("aws s3 cp"), sh.index('create-invalidation --distribution-id "$DIST" --paths "/video/*"')
+    assert upload < invalidate                 # the videos are invalidated after they are uploaded
+
+
+def test_publish_takes_a_relative_skill_folder():
+    sh = (REPO / "deck/publish.sh").read_text()
+    assert sh.index('DECK_WEB=$(cd "$DECK_WEB" && pwd)') < sh.index('cd "$(dirname "$0")/.."')
+    r = subprocess.run(["bash", str(REPO / "deck/publish.sh")], env={"PATH": os.environ["PATH"], "DECK_WEB": "no-such-folder"},
+                       capture_output=True, text=True)
+    assert r.returncode == 2 and "DECK_WEB" in (r.stdout + r.stderr)
 
 
 def test_publish_stops_without_the_skill_folder():

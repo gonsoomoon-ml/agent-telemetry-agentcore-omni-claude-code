@@ -80,26 +80,27 @@
   .src { margin-top: auto; font-size: var(--cite); color: var(--muted); line-height: 1.5; }
 
   /* Step grid: 3 step columns, a heading over a cell; column colors gray · coral · blue */
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 52px; align-items: stretch; }
-  .steps .col { display: flex; flex-direction: column; gap: 12px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: auto; align-items: stretch; }   /* with .repo's margin-bottom: the block sits in the middle of the free space */
+  .steps .col { display: flex; flex-direction: column; gap: 18px; }
+  .nw { white-space: nowrap; }
   .steps .sh { font-size: var(--takeaway); font-weight: 700; line-height: 1.35; min-height: 2.7em; }   /* two lines, so the cells start level */
   .steps .sh.c1 { color: var(--muted); } .steps .sh.c2 { color: var(--coral); } .steps .sh.c3 { color: var(--blue); }
-  .steps .cell { flex: 1; padding: 24px 26px; font-size: var(--mid); line-height: 1.5; border-radius: var(--radius);
+  .steps .cell { flex: 1; padding: 44px 30px; font-size: var(--mid); line-height: 1.5; border-radius: var(--radius);
                  background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1.5px solid color-mix(in srgb, var(--line) 55%, transparent); }
   .steps .cell.c2 { border: 2.5px solid var(--coral-line); }
   .steps .cell.c3 { border-color: color-mix(in srgb, var(--blue-line) 70%, transparent); }
-  .repo { margin-top: 64px; font-size: var(--mid); font-weight: 700; }
+  .repo { margin-top: 64px; margin-bottom: auto; font-size: var(--mid); font-weight: 700; }
   .repo a { color: var(--blue); text-decoration: underline; text-underline-offset: 5px; }
 
   /* Rows (the glossary layout, used here as the results table): shape rows, alternating faint fill, a muted head row */
   .gloss { margin-top: 44px; width: 1136px; font-size: var(--takeaway); }
-  .gloss .r { display: grid; grid-template-columns: 300px 260px 260px 1fr; column-gap: 16px; padding: 20px 24px; line-height: 1.4; border-radius: 6px; align-items: baseline; }
+  .gloss .r { display: grid; grid-template-columns: 300px 260px 260px 1fr; column-gap: 16px; padding: 30px 24px; line-height: 1.4; border-radius: 6px; align-items: baseline; }
   .gloss .r:nth-child(even) { background: color-mix(in srgb, var(--surface) 70%, transparent); }
   .gloss .r.h { font-size: var(--body); font-weight: 700; color: var(--muted); border-bottom: 1px solid var(--hair); border-radius: 0; margin-bottom: 4px; padding-top: 4px; padding-bottom: 8px; }
-  .gloss .r .c { font-size: var(--mid); font-weight: 700; }
+  .gloss .r .c { font-weight: 700; }
   .gloss .r .v { text-align: right; padding-right: 40px; }
   .gloss .r .d { font-weight: 700; color: var(--coral); }
-  .slide .wide + .takeaway { margin-top: 56px; }   /* the engine wraps the data-wide table in .wide */
+  .slide .wide + .takeaway { margin-top: 72px; }   /* the engine wraps the data-wide table in .wide */
 
   /* Figure slide: one image, as wide as the content; the figure's empty top and bottom rows are cut by the box */
   .fig { position: relative; margin: 10px auto 0; width: 1136px; aspect-ratio: 1136 / 542; overflow: hidden; border-radius: 6px; }
@@ -164,6 +165,7 @@
   body.read [data-step] { visibility: visible; }
   body.read .rail { position: static; margin-bottom: 12px; font-size: var(--cite); line-height: 1.6; }
   body.read .steps { grid-template-columns: 1fr; gap: 18px; margin-top: 18px; }
+  body.read .steps .cell { padding: 14px 18px; }
   body.read .repo { margin-top: 24px; }
   body.read .steps .sh { min-height: 0; }
   body.read .cover .line { margin-top: 28px; }
@@ -171,7 +173,6 @@
   body.read #player { width: 100%; height: auto; aspect-ratio: 16 / 9; }
   body.read .wide { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 14px; padding-bottom: 6px; }
   body.read .wide > * { --mid: 24px; --body: 20px; --cite: 13.3px; font-size: var(--body); margin-top: 0; zoom: .72; }   /* canvas scale back on, drawn at 72% */
-  body.read .wide > .fig { zoom: 1; width: 100%; }   /* the figure whole, at the screen's width */
   body.read .wide > .gloss { zoom: 1; width: 100%; font-size: var(--body); }   /* the table fits the screen: four narrow columns */
   body.read .gloss .r { grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)) auto; column-gap: 8px; padding: 10px 8px; }
   body.read .gloss .r .d { white-space: nowrap; }
@@ -216,11 +217,11 @@
   <section class="slide" data-title="결과">
     <p class="rail">구성 · 데모 · <b>결과</b> · 시작</p>
     <h2>같은 질문이 <span class="p1">더 빨리</span>, <span class="p1">더 적은 토큰</span>으로 끝납니다</h2>
-    <div class="gloss" data-wide>
-      <div class="r h"><span></span><span class="v">수정 전</span><span class="v">수정 후</span><span>변화</span></div>
-      <div class="r"><span class="c">걸린 시간(초)</span><span class="v">47.1</span><span class="v">12.6</span><span class="d">73% 감소</span></div>
-      <div class="r"><span class="c">총 토큰</span><span class="v">780,422</span><span class="v">8,261</span><span class="d">99% 감소</span></div>
-      <div class="r"><span class="c">도구 호출</span><span class="v">39</span><span class="v">4</span><span class="d">90% 감소</span></div>
+    <div class="gloss" data-wide role="table" aria-label="수정 전과 수정 후의 중앙값">
+      <div class="r h" role="row"><span role="columnheader"></span><span class="v" role="columnheader">수정 전</span><span class="v" role="columnheader">수정 후</span><span role="columnheader">변화</span></div>
+      <div class="r" role="row"><span class="c" role="rowheader">걸린 시간(초)</span><span class="v" role="cell">47.1</span><span class="v" role="cell">12.6</span><span class="d" role="cell">73% 감소</span></div>
+      <div class="r" role="row"><span class="c" role="rowheader">총 토큰</span><span class="v" role="cell">780,422</span><span class="v" role="cell">8,261</span><span class="d" role="cell">99% 감소</span></div>
+      <div class="r" role="row"><span class="c" role="rowheader">도구 호출</span><span class="v" role="cell">39</span><span class="v" role="cell">4</span><span class="d" role="cell">90% 감소</span></div>
     </div>
     <p class="takeaway">바꾼 것은 코드 에이전트의 도구 하나입니다. 파일을 하나씩 읽던 것을 한 번에 검색합니다.</p>
     <p class="src">같은 질문을 전과 후에 각각 5번 실행한 중앙값입니다(us-west-2, Claude Sonnet 5.5, 2026-12-07). 실행마다의 값은 리포의 measurements 폴더에 있습니다.</p>
@@ -233,7 +234,7 @@
     <div class="steps">
       <div class="col"><div class="sh c1">리포를 받아 그대로 돌려 봅니다</div><div class="cell c1">deploy, invoke, measure 순서로 같은 결과를 다시 만듭니다.</div></div>
       <div class="col"><div class="sh c2">에이전트 하나를 Runtime에 올립니다</div><div class="cell c2">내용 기록, 환경 이름, Transaction Search 설정을 함께 넣습니다.</div></div>
-      <div class="col"><div class="sh c3">느린 질문 하나를 따라갑니다</div><div class="cell c3">콘솔에서 알아채고, Omni에서 추적하고, Claude Code로 원인을 묻습니다.</div></div>
+      <div class="col"><div class="sh c3">느린 질문 하나를 따라갑니다</div><div class="cell c3">콘솔에서 알아채고, Omni에서 추적하고, <span class="nw">Claude Code</span>로 원인을 묻습니다.</div></div>
     </div>
     <p class="repo"><a id="repo-link">agent-telemetry-agentcore-omni-claude-code</a></p>
     <template class="notes-src"><li>내용 기록: AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true로 두어야 모델의 입력과 출력, 도구 호출의 내용이 스팬에 남습니다.</li><li>환경 이름: OTEL_RESOURCE_ATTRIBUTES에 deployment.environment.name을 넣으면 Omni가 환경별로 나눠 보여 줍니다.</li><li>Transaction Search: 트레이스를 받는 계정과 리전에서 켭니다. 켜기 전에 보낸 트레이스는 검색되지 않습니다.</li><li>데모의 샘플 표준 문서와 샘플 코드는 이 데모를 위해 지어낸 것이며, 실제 표준이나 사내 코드가 아닙니다.</li></template>
