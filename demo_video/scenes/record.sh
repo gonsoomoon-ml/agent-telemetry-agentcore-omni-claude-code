@@ -6,11 +6,14 @@
 # line, `export const surfaces = ['shell'];`: shell (the operator's terminal, ttyd on 127.0.0.1:7681), console (the AWS
 # console in us-west-2) and omni (CloudWatch Omni, its host given only in OMNI_HOST). The shell must answer; console and
 # omni need the saved sign-in session demo_video/out/session/state.json, for the console written less than 50 minutes
-# ago. The recorder opens the first surface the storyboard names.
+# ago, and at least one private word (the names lib/private.mjs hides: DEMO_PRIVATE_WORDS, comma-separated, or the
+# file DEMO_PRIVATE_WORDS_FILE, default demo_video/out/session/private-words.txt, mode 600, one word a line), so that
+# the text check can tell when the hiding failed. The recorder opens the first surface the storyboard names.
 # The take goes to demo_video/out/raw/<take>.webm with its camlog (<take>.camlog.json) and the text of the screen at
 # each shot and of every screen a Claude Code session showed (<take>.texts.txt); a take recorded before is moved to
 # demo_video/out/raw/old/ first. Then this prints the shots, the notes and any shot whose selector matched nothing,
-# and looks for a 12-digit number, an e-mail address or an access key ID in the texts (lib/check_texts.sh). Exit 0 when
+# and looks for an account number, an e-mail address, an access key ID or a private word in the texts
+# (lib/check_texts.sh, which prints only the line numbers and kinds). Exit 0 when
 # the storyboard ended well, nothing was missing and nothing was found; else 1.
 # Needs DEMO_VIDEO_PLUGIN (the plugin's scripts folder) and PLAYWRIGHT_ROOT (a folder with node_modules/playwright).
 set -euo pipefail
@@ -44,6 +47,7 @@ read -r -a surfaces <<<"$(printf '%s' "$line" | sed -E "s/^[^[]*\[//; s/\].*$//;
 [ ${#surfaces[@]} -gt 0 ] || { echo "$take/storyboard.mjs names no surface (export const surfaces = [...];)"; exit 2; }
 session="$repo/demo_video/out/session/state.json"
 again="run demo_video/tools/console_login.py and demo_video/tools/omni_session.mjs again"
+words_file="${DEMO_PRIVATE_WORDS_FILE:-$repo/demo_video/out/session/private-words.txt}"
 declare -A url=([shell]=http://127.0.0.1:7681 [console]=https://us-west-2.console.aws.amazon.com)
 for s in "${surfaces[@]}"; do
   case "$s" in
@@ -52,6 +56,11 @@ for s in "${surfaces[@]}"; do
         echo "the surface 'shell' does not answer on ${url[shell]}: start it with demo_video/tools/operator_pc/run.sh term"
         exit 1; } ;;
     console|omni)
+      if [ -z "$(printf '%s' "${DEMO_PRIVATE_WORDS:-}" | tr -d ', \t')" ] &&
+         ! { [ -f "$words_file" ] && grep -q '[^[:space:]]' "$words_file"; }; then
+        echo "the surface '$s' is not filmed with no private word: write the names the console's top bar and Omni's" \
+             "space selector show, one a line, to demo_video/out/session/private-words.txt (mode 600)"; exit 1
+      fi
       [ -f "$session" ] || {
         echo "the surface '$s' needs the saved sign-in session (demo_video/out/session/state.json): $again"; exit 1; }
       if [ "$s" = console ] && [ -z "$(find "$session" -mmin -50)" ]; then
@@ -76,9 +85,15 @@ if [ -e "$raw/$take.webm" ]; then
   echo "the take recorded before is in demo_video/out/raw/old/ ($take-$stamp.*)"
 fi
 
+# the recorder logs every page it loads: the Omni hosts (OMNI_HOST and the endpoint the saved session signed in to)
+# and any 12-digit number are masked in what it prints
+hosts="$(printf '%s' "${OMNI_HOST:-}" | sed -E 's#^[a-z]+://##; s#/.*$##')"
+[ ! -f "$session" ] || hosts="$hosts $(jq -r '.omni // empty' "$session" | sed -E 's#^[a-z]+://##; s#/.*$##')"
 status=0
 node "$plugin/record_demo.mjs" --url "${url[${surfaces[0]}]}" --storyboard "$here/$take/storyboard.mjs" --name "$take" \
-  --out "$raw" --max-seconds "$max" --playwright-root "$PLAYWRIGHT_ROOT" --lang "$lang" || status=$?
+  --out "$raw" --max-seconds "$max" --playwright-root "$PLAYWRIGHT_ROOT" --lang "$lang" 2>&1 |
+  DEMO_MASK_HOSTS="$hosts" perl -pe 'BEGIN { @h = grep { length } split " ", $ENV{DEMO_MASK_HOSTS} }
+    for my $h (@h) { s/\Q$h\E/<omni>/gi } s/(?<![0-9])[0-9]{12}(?![0-9])/<12 digits>/g' || status=$?
 
 camlog="$raw/$take.camlog.json"
 [ -f "$camlog" ] || { echo "no camlog: the recorder did not finish"; exit 1; }

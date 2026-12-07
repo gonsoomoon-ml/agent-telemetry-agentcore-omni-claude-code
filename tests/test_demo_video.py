@@ -5,6 +5,7 @@ import copy
 import importlib.util
 import os
 import re
+import stat
 import struct
 import subprocess
 import sys
@@ -29,6 +30,17 @@ def _load():
 
 
 build = _load()
+
+
+def _load_tool(name: str):
+    """A script of demo_video/tools/ as a module."""
+    spec = importlib.util.spec_from_file_location(f"demo_video_{name}", VIDEO / "tools" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+console_login = _load_tool("console_login")
 
 
 def spec_with_one_caption(take: str, text: str, n: int = 1) -> dict:
@@ -230,23 +242,84 @@ def test_record_sh_refuses_bad_usage_an_unknown_take_or_a_missing_tool_before_re
         assert r.returncode == 2 and r.stdout.startswith(f"no take '{take}'"), take
 
 
-def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_them_masked(tmp_path):
+def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_only_the_line_and_the_kind(tmp_path):
     check = SCENES / "lib" / "check_texts.sh"
     texts = tmp_path / "take.texts.txt"
+    env = {**os.environ, "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(tmp_path / "none.txt")}
+    run = lambda: subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30, env=env)
     texts.write_text("== 1.0 shell\nids 123456789012,234567890123 here\n")
-    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 1 and "123456789012" not in r.stdout and "<12 digits>,<12 digits>" in r.stdout
+    r = run()
+    assert (r.returncode, r.stdout) == (1, "2: 12-digit number\n")
     texts.write_text("== 1.0 shell\nwrite to someone@example.com\n")
-    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 1 and "someone@example.com" in r.stdout
+    r = run()
+    assert (r.returncode, r.stdout) == (1, "2: e-mail address\n")
     key = "AKIA" + "ABCDEFGHIJ012345"                  # made up, put together here so no file holds a key's shape
     texts.write_text(f"== 1.0 shell\naws_access_key_id = {key}\n")
-    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 1 and key not in r.stdout and "<access key ID>" in r.stdout
+    r = run()
+    assert (r.returncode, r.stdout) == (1, "2: access key ID\n")
     texts.write_text("== 1.0 shell\n운영자 $ ls\n")
-    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
+    r = run()
     assert (r.returncode, r.stdout) == (
-        0, "texts: no 12-digit number, no e-mail address and no access key ID in 1 screens\n")
+        0, "texts: no account number, e-mail address, access key ID or private word in 1 screens\n")
+
+
+def run_check(tmp_path, text, words=""):
+    f = tmp_path / "t.txt"; f.write_text(text)
+    return subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(f)],
+                          env={**os.environ, "DEMO_PRIVATE_WORDS": words}, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("text", ["Account 123456789012", "space 1234-5678-9012", "mail a.b@example.com", "role demo-recorder"])
+def test_private_text_fails_the_take(tmp_path, text):
+    r = run_check(tmp_path, f"ok line\n{text}\n", words="demo-recorder")
+    assert r.returncode == 1 and r.stdout.splitlines()[0].startswith("2: ") and text.split()[-1] not in r.stdout
+
+
+def test_clean_text_passes(tmp_path):
+    assert run_check(tmp_path, "Total tokens 68.6K\nDuration 26.47 s\n", words="demo-recorder").returncode == 0
+
+
+def test_private_words_can_come_from_a_file(tmp_path):
+    words = tmp_path / "private-words.txt"; words.write_text("demo-recorder\n")
+    texts = tmp_path / "t.txt"; texts.write_text("ok line\nrole demo-recorder\n")
+    r = subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(texts)], capture_output=True, text=True,
+                       env={**os.environ, "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(words)})
+    assert r.returncode == 1 and r.stdout.splitlines()[0].startswith("2: ") and "demo-recorder" not in r.stdout
+
+
+def test_private_words_match_whatever_the_case(tmp_path):
+    r = run_check(tmp_path, "ok line\nrole Demo-Recorder\n", words="demo-recorder")
+    assert (r.returncode, r.stdout) == (1, "2: private word\n")
+
+
+def test_record_sh_does_not_film_the_console_or_omni_without_a_private_word(tmp_path):
+    plugin = tmp_path / "plugin"; plugin.mkdir(); (plugin / "record_demo.mjs").write_text("")
+    (tmp_path / "pw" / "node_modules" / "playwright").mkdir(parents=True)
+    env = {**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin), "PLAYWRIGHT_ROOT": str(tmp_path / "pw"),
+           "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(tmp_path / "none.txt")}
+    for take in ("00-probe-console", "01-probe-omni"):
+        r = subprocess.run([str(SCENES / "record.sh"), take], capture_output=True, text=True, env=env, timeout=30)
+        assert r.returncode == 1 and "private-words.txt" in r.stdout and "no private word" in r.stdout, take
+
+
+def test_console_login_writes_a_600_file_and_prints_no_token(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(console_login, "role_credentials", lambda role: {"AccessKeyId": "id", "SecretAccessKey": "s",
+                        "SessionToken": "t", "Expiration": "2026-12-08T00:00:00Z"})
+    monkeypatch.setattr(console_login, "signin_token", lambda creds: "TOKEN-abcdefghij")
+    link = console_login.write_link(tmp_path)                 # -> tmp_path / "console-login.txt"
+    assert stat.S_IMODE(link.stat().st_mode) == 0o600 and "TOKEN-abcdefghij" in link.read_text()
+    assert console_login.main(folder=tmp_path) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("ok") and "2026-12-08" in out and "TOKEN-abcdefghij" not in out
+
+
+def test_console_login_says_one_masked_line_when_the_role_cannot_be_assumed(tmp_path, monkeypatch, capsys):
+    def refuse(role):
+        raise RuntimeError("AccessDenied: arn:aws:iam::123456789012:user/x is not authorized")
+    monkeypatch.setattr(console_login, "role_credentials", refuse)
+    assert console_login.main(folder=tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "123456789012" not in out and len(out.splitlines()) == 1 and not (tmp_path / "console-login.txt").exists()
 
 
 def png_size(path: Path) -> tuple[int, int]:
