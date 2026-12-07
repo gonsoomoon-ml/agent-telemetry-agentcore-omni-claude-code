@@ -293,7 +293,7 @@ SPEC = {
             # alert_asked (13.15)
             piece("72-claude-alert", 12.0, 17.0, ko=[
                 beat("alert_asked", "Claude Code에게 코드 에이전트의 입력 토큰 경보를 만들게 합니다",
-                     say="프롬프트에 기준값 이만 토큰을 적었습니다.")]),
+                     say="프롬프트에 기준값 20,000 토큰을 적었습니다.")]),
             piece("72-claude-alert", 17.0, 33.2, WAIT),
             # alert_done (33.3), alert_answer (33.34)
             piece("72-claude-alert", 33.2, 42.3, ko=[
@@ -303,7 +303,7 @@ SPEC = {
             # status_typed (50.05), status_shown and status_row (50.66)
             piece("72-claude-alert", 48.5, 59.76, ko=[
                 beat("shot:status_row", "alert.py status로 경보의 지금 상태가 OK인 것을 봅니다",
-                     box=[2, 23, 488, 35], box_delay=0.3, what=["경보의 상태 줄"],
+                     box=[0, 24, 490, 34], box_delay=0.3, what=["경보의 상태 줄"],
                      say="명령 바로 아래 줄 끝의 OK를 봅니다.")]),
         ],
     },
@@ -318,8 +318,8 @@ SPEC = {
                                       "Claude Code가 원인을 찾고 고칩니다"],
                              # the medians of measurements/before.json and after.json (five runs each): 47.08 s and
                              # 12.63 s, 780,422 and 8,261 tokens
-                             "say": "고치기 전과 후에 다섯 번씩 보낸 중앙값입니다. 시간은 사십칠 초에서 십이 점 육 초로, "
-                                    "토큰은 칠십팔만 개에서 팔천여 개로 줄었습니다. 여러분의 에이전트로 시작할 수 있습니다."},
+                             "say": "고치기 전과 후에 다섯 번씩 보낸 중앙값입니다. 시간은 47초에서 12.6초로, "
+                                    "토큰은 78만 개에서 8천여 개로 줄었습니다. 여러분의 에이전트로 시작할 수 있습니다."},
         },
     },
 }
@@ -358,6 +358,12 @@ SPEC["reels"] = REELS
 # how a narration speaks an on-screen name or a number, per language: the plugin's voice step replaces each name by its
 # reading (the longest name first) before the text goes to the synthesizer, which then gets Hangul only
 READINGS: dict[str, dict[str, str]] = {"ko": {
+    # numbers a narration writes in digits, as the subtitles show them, read as before
+    "12.6초": "십이 점 육 초",
+    "20,000": "이만",
+    "47초": "사십칠 초",
+    "78만": "칠십팔만",
+    "8천여": "팔천여",
     "Agent Observability": "에이전트 옵저버빌리티",
     "AgentCore Runtime": "에이전트코어 런타임",
     "Agent cost": "에이전트 코스트",
