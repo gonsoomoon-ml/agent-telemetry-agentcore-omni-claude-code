@@ -811,3 +811,89 @@ def test_prepare_replaces_an_older_permission_list_in_the_operator_s_settings(tm
     merged = json.loads((claude_dir / "settings.json").read_text())
     assert merged["permissions"] == json.loads((OPERATOR / "settings.json").read_text())["permissions"]
     assert merged["enabledPlugins"] == {"aws-core@claude-plugins-official": True}       # the plugin install's key kept
+
+
+# ------------------------------------------------------------------------------------- the state a take needs
+
+TAKE_STATE = SCENES / "lib" / "take_state.py"
+
+
+def _load_take_state():
+    """demo_video/scenes/lib/take_state.py as a module; None while it does not exist (its tests then fail)."""
+    if not TAKE_STATE.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("demo_video_take_state", TAKE_STATE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+take_state = _load_take_state()
+
+
+def test_a_take_on_stale_state_is_refused():
+    state = {"deployed": True, "code_state": "modified", "code_version": 2, "alert": True, "slow_sessions": [
+        {"session": "s2", "trace_id": "t2", "trace_seconds": 14.0, "tool_calls": 2, "minutes_ago": 5.0},
+        {"session": "s1", "trace_id": "t1", "trace_seconds": 48.0, "tool_calls": 22, "minutes_ago": 70.0}]}
+    assert take_state.differences(state, {"deployed": True, "code_state": "modified", "slow_after_within": 45}) == []
+    lines = take_state.differences(state, {"code_state": "before", "alert": False, "slow_before_within": 45})
+    assert len(lines) == 3 and lines[0] == "code_state: want before, is modified"
+    assert take_state.differences(state, {"min_code_version": 3}) == ["code_version: want 3 or more, is 2"]
+
+
+def test_a_take_with_no_slow_run_or_nothing_deployed_is_refused_and_an_unknown_want_is_an_error():
+    state = {"deployed": False, "code_state": "before", "code_version": None, "alert": False, "slow_sessions": []}
+    assert take_state.differences(state, {"deployed": False, "code_state": "before"}) == []
+    assert take_state.differences(state, {"deployed": True}) == ["deployed: want true, is false"]
+    assert take_state.differences(state, {"min_code_version": 1}) == ["code_version: want 1 or more, is none"]
+    [line] = take_state.differences(state, {"slow_before_within": 45})
+    assert line.startswith("slow_before_within: want ") and "none" in line
+    with pytest.raises(ValueError):
+        take_state.differences(state, {"deploy": True})
+
+
+def _working_copy(tmp_path, *, modified=False, state=None) -> Path:
+    """A stand-in for the operator's working copy: the code agent's tools, the before copy and a state file."""
+    work = tmp_path / "work"
+    (work / "agents" / "code_agent").mkdir(parents=True)
+    (work / "demo" / "before").mkdir(parents=True)
+    (work / "demo" / "before" / "code_tools.py").write_text("def read_file(): ...\n")
+    (work / "agents" / "code_agent" / "code_tools.py").write_text("def read_files(): ...\n" if modified else "def read_file(): ...\n")
+    if state is not None:
+        (work / ".demo-state.json").write_text(json.dumps(state))
+    return work
+
+
+def test_read_state_reads_the_working_copy_and_omni_through_its_query(tmp_path):
+    from datetime import datetime, timezone
+    work = _working_copy(tmp_path, modified=True, state={"runtimes": {
+        "code_agent": {"id": "c", "arn": "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/c", "version": "3"},
+        "doc_agent": {"id": "d", "arn": "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/d", "version": "1"}},
+        "alert": {"id": "a", "space_id": "s"}})
+    asked = []
+    rows = [{"traceId": "t2", "session": "agenttelemetry-slow-2", "started": "2026-12-07T17:26:01.222", "seconds": "14.8", "tool_calls": "4"},
+            {"traceId": "t1", "session": "agenttelemetry-slow-1", "started": "2026-12-07T17:16:29.015", "seconds": "47.9", "tool_calls": "39"}]
+    now = datetime(2026, 12, 7, 17, 36, 29, 15000, tzinfo=timezone.utc)
+    state = take_state.read_state(work, query=lambda sql: asked.append(sql) or rows, now=now)
+    assert state["deployed"] is True and state["code_state"] == "modified" and state["code_version"] == 3 and state["alert"] is True
+    assert [s["session"] for s in state["slow_sessions"]] == ["agenttelemetry-slow-2", "agenttelemetry-slow-1"]
+    assert state["slow_sessions"][1] == {"session": "agenttelemetry-slow-1", "trace_id": "t1", "trace_seconds": 47.9,
+                                         "tool_calls": 39, "minutes_ago": 20.0}
+    assert "agenttelemetry-slow-%" in asked[0] and "3 HOUR" in asked[0]
+    assert "123456789012" not in json.dumps(state)
+
+
+def test_read_state_of_a_copy_with_nothing_deployed(tmp_path):
+    state = take_state.read_state(_working_copy(tmp_path), query=lambda sql: [])
+    assert state == {"deployed": False, "code_state": "before", "code_version": None, "alert": False, "slow_sessions": []}
+
+
+def test_every_console_and_omni_take_opens_privately():
+    takes = sorted(SCENES.glob("*/storyboard.mjs"))
+    assert any(p.parent.name == "20-console" for p in takes)
+    for path in takes:
+        source = path.read_text()
+        surfaces = re.search(r"^export const surfaces = \[([^\]]*)\];$", source, re.M)
+        assert surfaces, f"{path.parent.name} names no surface"
+        if re.search(r"'(console|omni)'", surfaces.group(1)):
+            assert "openPrivately(" in source, f"{path.parent.name} films the console or Omni without openPrivately"
