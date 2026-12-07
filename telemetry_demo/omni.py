@@ -78,14 +78,23 @@ def summarize(rows: list[dict]) -> dict | None:
             "code_input_tokens": _int(code_agent.get("in_tok")) if code_agent else 0}
 
 
-def wait_for_trace(session_id: str, timeout: int = 900, every: int = 30, query=run_sql) -> dict | None:
-    """Query every `every` seconds until the root span is there and the span count stopped growing."""
+def _matches(summary: dict, expect: dict | None) -> bool:
+    return expect is None or all(summary[key] == expect[key] for key in ("total_tokens", "tool_calls"))
+
+
+def wait_for_trace(session_id: str, timeout: int = 900, every: int = 30, query=run_sql,
+                   expect: dict | None = None) -> dict | None:
+    """Query every `every` seconds until the root span is there and the span count stopped growing.
+
+    With `expect` ({"total_tokens", "tool_calls"} from the call record) a stable trace whose two values
+    differ is taken as not fully arrived, and polling goes on until `timeout`.
+    """
     sql = session_spans_sql(session_id)
     deadline = time.monotonic() + timeout
     previous_spans = None
     while True:
         summary = summarize(query(sql))
-        if summary is not None and summary["spans"] == previous_spans:
+        if summary is not None and summary["spans"] == previous_spans and _matches(summary, expect):
             return summary
         previous_spans = summary["spans"] if summary else None
         if time.monotonic() + every > deadline:

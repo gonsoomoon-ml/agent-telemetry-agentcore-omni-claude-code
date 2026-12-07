@@ -12,6 +12,13 @@ def median(values: list[float]) -> float:
     return (ordered[middle - 1] + ordered[middle]) / 2
 
 
+def expected(record: dict) -> dict:
+    """What a complete trace must show, from a call record: both agents' tokens and tool calls added up."""
+    agents = [record["doc"]] + ([record["code"]] if record.get("code") else [])
+    return {"total_tokens": sum(a["usage"]["totalTokens"] for a in agents),
+            "tool_calls": sum(a["tool_calls"] for a in agents)}
+
+
 def summarize_runs(runs: list[dict]) -> dict:
     """Medians over runs that all have a trace; refuses a partial set."""
     missing = [run.get("session", "?") for run in runs if run.get("trace") is None]

@@ -31,7 +31,10 @@ def label(value: str) -> str:
 
 def measure(name: str, runs: int, current: dict, invoke=invoking.invoke, wait=omni.wait_for_trace,
             pause=time.sleep) -> bool:
-    """Send the slow question `runs` times, then wait for each trace. Writes the file only if every trace came."""
+    """Send the slow question `runs` times, then wait for each trace. Writes the file only if every trace came.
+
+    The call record only tells when a trace has fully arrived; every number in the file is read from the trace.
+    """
     question = by_id("slow")
     records = []
     for n in range(runs):
@@ -41,11 +44,11 @@ def measure(name: str, runs: int, current: dict, invoke=invoking.invoke, wait=om
         say(f"run {n + 1}/{runs} session={record['session']} seconds={record['seconds']}")
         records.append(record)
     for record in records:
-        record["trace"] = wait(record["session"])
+        record["trace"] = wait(record["session"], expect=stats.expected(record))
         say(f"trace {record['session']}: {record['trace']}")
-    missing = [r["session"] for r in records if r["trace"] is None]
+    missing = [r for r in records if r["trace"] is None]
     if missing:
-        say(f"no trace for: {', '.join(missing)}; nothing written")
+        say(f"no trace for: {'; '.join(f'{r['session']} expect={stats.expected(r)}' for r in missing)}; nothing written")
         return False
     result = {"label": name, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "runs": records, "median": stats.summarize_runs(records)}

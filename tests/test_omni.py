@@ -83,3 +83,24 @@ def test_run_sql_stops_the_session_on_an_error(monkeypatch, fake):
     with pytest.raises(RuntimeError):
         omni.run_sql("SELECT 1", omni=fake)
     assert fake.calls[-1] == ("stop_session", {"sessionId": "sess-abcdefghij"})
+
+
+FULL = {"total_tokens": 17196, "tool_calls": 11}
+
+
+def test_wait_with_expect_skips_a_stable_but_short_trace(monkeypatch):
+    monkeypatch.setattr(omni.time, "sleep", lambda seconds: None)
+    short = [dict(r, in_tok=None) if r["name"] == "chat us.anthropic.claude-sonnet-5-5" and r["in_tok"] == "4695" else r
+             for r in ROWS]  # same 37 spans, one model call's tokens not arrived yet
+    assert len(short) == 37 and omni.summarize(short)["total_tokens"] < FULL["total_tokens"]
+    answers = iter([short, short, short, ROWS])
+    s = omni.wait_for_trace("s-1", query=lambda sql: next(answers), expect=FULL)
+    assert (s["total_tokens"], s["tool_calls"], s["spans"]) == (17196, 11, 37)
+
+
+def test_wait_with_expect_gives_up_when_the_trace_never_matches(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(omni.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(omni.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    expect = {"total_tokens": 17196, "tool_calls": 12}
+    assert omni.wait_for_trace("s-1", timeout=120, every=30, query=lambda sql: ROWS, expect=expect) is None
