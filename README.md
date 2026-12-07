@@ -25,7 +25,7 @@ AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입
 | 도구 호출 | 39번 | 4번 |
 | 코드 에이전트 입력 토큰 | 774,079 | 4,429 |
 
-총 토큰은 94.5배 차이입니다. 수정 전의 코드 에이전트는 파일을 한 건씩 읽습니다(`read_file`). 읽은 파일이 대화에 쌓이므로 모델을 부를 때마다 입력 토큰이 커집니다. 수정 후에는 모든 파일을 한 번에 검색합니다(`search_code`).
+총 토큰은 94.5배 차이입니다. 수정 전의 코드 에이전트는 파일을 한 건씩 읽습니다(`read_file`). 읽은 파일이 대화에 쌓이므로 모델을 부를 때마다 입력 토큰이 커집니다. 수정 후에는 모든 파일을 한 번에 검색합니다(`search_code`). 샘플 코드의 호출 사슬(36개 파일, 파일마다 84–90줄)은 한 건씩 읽는 비용이 드러나도록 일부러 정한 크기입니다. 다른 코드에서는 차이의 크기가 달라집니다.
 
 ## 구성
 
@@ -52,7 +52,7 @@ AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입
 - AWS 계정과 로컬 AWS 자격 증명. 리전은 `us-west-2`입니다.
 - Amazon Bedrock에서 Claude Sonnet 5.5(`us.anthropic.claude-sonnet-5-5`) 모델 접근.
 - [uv](https://docs.astral.sh/uv/)(Python 패키지와 가상 환경을 관리하는 도구).
-- CloudWatch의 Transaction Search가 켜져 있어야 합니다. 이 데모는 이 설정을 바꾸지 않습니다.
+- CloudWatch의 Transaction Search가 켜져 있어야 합니다([켜는 방법](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html)). 꺼져 있으면 스팬이 Omni에 들어오지 않아 측정 파일이 만들어지지 않습니다. 이 데모는 이 설정을 바꾸지 않습니다.
 - CloudWatch Omni 스페이스 하나. 데모는 스페이스를 만들지 않고 이미 있는 스페이스를 씁니다.
 
 설정은 환경 변수로 넘깁니다. `.env.example`을 `.env`로 복사해 채우고 셸에 읽어 들입니다. `.env`는 git에 올라가지 않습니다.
@@ -62,7 +62,7 @@ cp .env.example .env    # 필요한 값을 채웁니다
 set -a; source .env; set +a
 ```
 
-- `DEMO_REGION`, `DEMO_MODEL_ID`: 비워 두면 기본값 `us-west-2`와 `us.anthropic.claude-sonnet-5-5`를 씁니다.
+- `DEMO_REGION`, `DEMO_MODEL_ID`: 비워 두면 기본값 `us-west-2`와 `us.anthropic.claude-sonnet-5-5`를 씁니다. 다른 값으로는 실행해 보지 않았습니다.
 - `OMNI_SPACE_ID`, `OMNI_PROFILE_ID`: 경보를 만들 스페이스와 그 접근 프로필 `DefaultAccessProfileForAsyncWorkflows`의 ID입니다. 계정에 스페이스가 하나뿐이면 비워 두어도 스크립트가 찾습니다.
 
 ## 로컬에서 먼저 돌려 보기
@@ -92,18 +92,20 @@ uv run python scripts/alert.py status                      # 경보 상태(OK �
 uv run python scripts/destroy.py                           # 데모가 만든 것을 모두 지웁니다
 ```
 
-- Runtime 하나가 준비되기까지 몇 분 걸립니다. 트레이스는 실행 뒤 몇 분이 지나야 Omni에 다 들어옵니다. `measure.py run`은 트레이스가 다 들어올 때까지 기다립니다.
+- Runtime 하나가 준비되기까지 몇 분 걸립니다. 트레이스는 실행 뒤 몇 분이 지나야 Omni에 다 들어옵니다. `measure.py run`은 질문을 보내기 전에 Omni에 테스트 쿼리를 하나 보내고, 실패하면 질문을 보내지 않습니다. 그 뒤 실행마다 트레이스를 최대 15분 기다립니다. 한 실행이라도 다 들어오지 않으면 파일을 쓰지 않고 그 세션을 출력합니다.
+- 처음에는 `uv run python scripts/measure.py run --label check --runs 1`로 한 번만 재서 트레이스가 Omni에 들어오는지 확인합니다. 기본값인 5번은 수정 전 상태에서 약 8달러입니다.
 - `measure.py run`은 리포에 있는 측정 파일을 덮어씁니다. 다른 이름으로 남기려면 `--label`에 다른 이름을 줍니다(`compare`는 `before`와 `after`를 읽습니다).
 - `scripts/demo_state.py before`는 코드를 수정 전으로 되돌리고, `scripts/demo_state.py status`는 지금 상태를 출력합니다.
 - `scripts/alert.py delete`는 경보만 지웁니다. `destroy.py`도 경보를 지웁니다.
-- `scripts/destroy.py`는 묻지 않고 바로 지웁니다.
+- `scripts/destroy.py`는 묻지 않고 바로 지웁니다. 이름으로 찾아 지우므로(Runtime `agenttelemetry_*`, 역할 `agenttelemetry-*-agent`, 버킷 `agenttelemetry-code-*`, Runtime의 로그 그룹, 경보 `agenttelemetry-code-agent-input-tokens`) 같은 계정에서 다른 사람이 배포한 이 데모도 함께 지워집니다. 그래서 한 계정에는 이 데모를 한 벌만 배포합니다.
+- Claude Code가 플러그인의 도구로 다른 이름의 경보를 만들었다면 `destroy.py`는 그 경보를 지우지 않습니다. Omni에서 직접 지웁니다. 트레이스 데이터는 CloudWatch에 남습니다.
 - 경보에는 알림 채널을 연결하지 않습니다. 상태만 바뀝니다.
 
 ## Claude Code로 따라 하기
 
 `deploy.py`와 `invoke.py --all`까지 수정 전 상태로 실행한 뒤, 리포 최상위에서 Claude Code를 엽니다. 리포의 `CLAUDE.md`가 리전과 출력 규칙을 Claude Code에 알려 줍니다.
 
-1. Agent Toolkit for AWS의 `aws-core` 플러그인을 설치합니다. 이 플러그인은 Omni를 조회하는 스킬 `aws-core:aws-observability`와 MCP 서버를 줍니다. MCP 서버는 `uvx`로 실행되고 로컬 AWS 자격 증명으로 서명합니다.
+1. Agent Toolkit for AWS의 `aws-core` 플러그인을 설치합니다. 이 플러그인은 Omni를 조회하는 스킬 `aws-core:aws-observability`와 MCP 서버를 줍니다. MCP 서버는 `uvx`로 실행되고 로컬 AWS 자격 증명으로 서명합니다. 마켓플레이스를 찾지 못한다는 메시지가 나오면 `/plugin marketplace add anthropics/claude-plugins-official`을 먼저 실행합니다.
 
    ```
    /plugin install aws-core@claude-plugins-official
@@ -118,6 +120,8 @@ uv run python scripts/destroy.py                           # 데모가 만든 �
 
 답은 실행할 때마다 조금씩 다릅니다. `demo/fix/`는 Claude Code 없이 따라 하는 사람을 위한 참고 답안입니다. `scripts/demo_state.py after`가 이 파일을 작업 파일(`agents/code_agent/code_tools.py`)에 복사합니다. `demo/before/`는 수정 전 원본입니다.
 
+Claude Code가 고친 뒤에는 `REQUIRE_FIX=1 uv run pytest -q`로 확인합니다. 이 변수를 주면 작업 파일에 `search_code`가 없을 때 검색 테스트가 건너뛰지 않고 실패합니다.
+
 ## 테스트
 
 ```bash
@@ -126,11 +130,13 @@ uv run pytest -q    # AWS를 부르지 않는 테스트입니다
 
 ## 비용 안내
 
-Claude Sonnet 5.5의 정가인 입력 100만 토큰당 2달러, 출력 100만 토큰당 10달러로 계산했습니다(2026-12-07 기준). 측정한 5번 실행의 입력 토큰과 출력 토큰 중앙값을 썼습니다.
+Claude Sonnet 5.5의 Anthropic API 정가인 입력 100만 토큰당 2달러, 출력 100만 토큰당 10달러로 계산했습니다(2026-12-07 기준). 측정한 5번 실행의 입력 토큰과 출력 토큰 중앙값을 썼습니다.
 
 | | 입력 토큰 | 출력 토큰 | 한 번 실행의 모델 비용(추정) |
 |---|---|---|---|
 | 수정 전 | 776,342 | 3,686 | 약 1.6달러 |
 | 수정 후 | 6,694 | 1,557 | 약 0.029달러 |
+
+위 명령 순서를 그대로 따르면 문제의 질문을 수정 전 상태로 6번(`invoke.py --all`에서 1번, `measure.py run`에서 5번) 보내므로 모델 비용이 약 10달러입니다. 수정 전 한 번 실행은 1분 안에 입력 토큰 약 78만 개를 읽습니다. 이 모델의 Amazon Bedrock 분당 토큰 할당량이 낮으면 요청이 제한(throttling)됩니다.
 
 정가로 낸 추정치입니다. 실제로 적용되는 가격은 Amazon Bedrock 가격 페이지에서 확인합니다. Runtime, CloudWatch, S3의 비용은 따로 듭니다. 다 본 뒤에는 `scripts/destroy.py`로 데모가 만든 것을 지웁니다.
