@@ -2,6 +2,10 @@
 
 **AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다**
 
+<!-- links:start -->
+한국어 | [English](README.en.md)
+<!-- links:end -->
+
 AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입니다.
 
 ## 무엇을 보여 줍니까
@@ -12,6 +16,12 @@ AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입
 - Claude Code가 Omni에서 원인을 찾고, 코드를 고쳐 다시 배포하고, 같은 문제가 다시 생기면 알려 줄 경보를 만듭니다.
 
 샘플 데이터는 모두 지어낸 것입니다. 표준 문서(`agents/doc_agent/spec_docs.py`)와 사내 코드(`agents/code_agent/sample_repo/`의 C 소스)는 데모를 위해 만들었고, 실제 표준이나 회사의 코드가 아닙니다.
+
+<!-- video:start -->
+![데모 영상](demo_video/poster.png)
+<!-- video:end -->
+
+영상은 [demo_video/](demo_video/README.md)의 방법으로 만들었습니다.
 
 ## 측정 결과
 
@@ -101,6 +111,20 @@ uv run python scripts/destroy.py                           # 데모가 만든 �
 - Claude Code가 플러그인의 도구로 다른 이름의 경보를 만들었다면 `destroy.py`는 그 경보를 지우지 않습니다. Omni에서 직접 지웁니다. 트레이스 데이터는 CloudWatch에 남습니다.
 - 경보에는 알림 채널을 연결하지 않습니다. 상태만 바뀝니다.
 
+## `deploy`가 만드는 것
+
+`us-west-2`에 아래 리소스가 생깁니다. 이름은 `telemetry_demo/config.py`에서 정합니다.
+
+| 리소스 | 이름 | 개수 |
+|---|---|---|
+| S3 버킷(코드 패키지) | `agenttelemetry-code-` + 임의의 10자 | 1 |
+| IAM 실행 역할 | `agenttelemetry-code-agent`, `agenttelemetry-doc-agent` | 2 |
+| AgentCore Runtime | `agenttelemetry_code_agent`, `agenttelemetry_doc_agent` | 2 |
+| CloudWatch 로그 그룹(Runtime이 로그를 쓰면서 만듦) | `/aws/bedrock-agentcore/runtimes/agenttelemetry_code_agent-`, `/aws/bedrock-agentcore/runtimes/agenttelemetry_doc_agent-`로 시작 | Runtime마다 |
+| CloudWatch Omni 경보(`alert.py create`가 만듦) | `agenttelemetry-code-agent-input-tokens` | 1 |
+
+모두 `destroy`가 지웁니다. 문서 에이전트의 역할만 코드 에이전트의 Runtime을 호출할 수 있습니다.
+
 ## Claude Code로 따라 하기
 
 `deploy.py`와 `invoke.py --all`까지 수정 전 상태로 실행한 뒤, 리포 최상위에서 Claude Code를 엽니다. 리포의 `CLAUDE.md`가 리전과 출력 규칙을 Claude Code에 알려 줍니다.
@@ -140,3 +164,7 @@ Claude Sonnet 5.5의 Anthropic API 정가인 입력 100만 토큰당 2달러, �
 위 명령 순서를 그대로 따르면 문제의 질문을 수정 전 상태로 6번(`invoke.py --all`에서 1번, `measure.py run`에서 5번) 보내므로 모델 비용이 약 10달러입니다. 수정 전 한 번 실행은 1분 안에 입력 토큰 약 78만 개를 읽습니다. 이 모델의 Amazon Bedrock 분당 토큰 할당량이 낮으면 요청이 제한(throttling)됩니다.
 
 정가로 낸 추정치입니다. 실제로 적용되는 가격은 Amazon Bedrock 가격 페이지에서 확인합니다. Runtime, CloudWatch, S3의 비용은 따로 듭니다. 다 본 뒤에는 `scripts/destroy.py`로 데모가 만든 것을 지웁니다.
+
+## 라이선스
+
+이 리포는 MIT No Attribution(MIT-0) 라이선스로 배포합니다([LICENSE](LICENSE)).

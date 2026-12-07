@@ -5,3 +5,7 @@ build/
 .demo-state.json
 .env
 demo_video/out/
+.worktrees/
+.superpowers/
+deck/web/video/
+deck/out/

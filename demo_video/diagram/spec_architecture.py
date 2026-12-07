@@ -60,8 +60,8 @@ def draw(lang: str, slug: str, focus: set[str] | None = None, heading: tuple[str
     c = Canvas(W, H, slug, t("에이전트 텔레메트리 데모의 구성", "The agent telemetry demo"),
                t("엔지니어의 질문이 AgentCore Runtime의 두 에이전트와 Amazon Bedrock을 지나고, 스팬이 Amazon CloudWatch에 "
                  "쌓이며, Claude Code가 CloudWatch Omni로 원인을 찾아 코드 에이전트를 고칩니다",
-                 "An engineer's question passes two agents on AgentCore Runtime and Amazon Bedrock, their spans reach "
-                 "Amazon CloudWatch, and Claude Code finds the cause with CloudWatch Omni and fixes the code agent"),
+                 "A user's question passes the Document agent and the Code agent on AgentCore Runtime and Amazon Bedrock, "
+                 "their spans reach Amazon CloudWatch, and Claude Code finds the cause with CloudWatch Omni and fixes the Code agent"),
                lang, target="video")
     c.flow("ask", t("질문 처리", "Answer a question"), "blue")
     c.flow("spans", t("텔레메트리 전송", "Send telemetry"), "green")
@@ -75,15 +75,15 @@ def draw(lang: str, slug: str, focus: set[str] | None = None, heading: tuple[str
     # ---- nodes (x, y, w): row 1 at y 264 (engineer and the agents), row 2 at y 488 (Bedrock and CloudWatch), Claude Code on top
     eng = (16, 264, 132); doc = (348, 264, 176); code = (696, 264, 176); bed = (300, 488, 220)
     gen = (548, 488, 240); omni = (828, 488, 244); cc = (620, 72, 300)
-    c.node(*eng[:2], eng[2], NH, t("엔지니어", "Engineer"), icon="User", kind="input", frames=fr("engineer"))
-    c.node(*doc[:2], doc[2], NH, t("문서 에이전트", "Docs agent"), t("표준 문서 조회", "reads the standards"),
+    c.node(*eng[:2], eng[2], NH, t("엔지니어", "User"), icon="User", kind="input", frames=fr("engineer"))
+    c.node(*doc[:2], doc[2], NH, t("문서 에이전트", ["Document", "agent"]), t("표준 문서 조회", "Looks up specs"),
            icon="AgentCoreRuntime", frames=fr("doc_agent"))
-    c.node(*code[:2], code[2], NH, t("코드 에이전트", "Code agent"), t("사내 코드 조회", "reads in-house code"),
+    c.node(*code[:2], code[2], NH, t("코드 에이전트", "Code agent"), t("사내 코드 조회", "Looks up code"),
            icon="AgentCoreRuntime", frames=fr("code_agent"))
     c.node(*bed[:2], bed[2], NH, "Amazon Bedrock", "Claude Sonnet 5.5", icon="Bedrock", frames=fr("bedrock"))
-    c.node(*gen[:2], gen[2], NH, "GenAI Observability", t("에이전트별 토큰과 비용", "tokens and cost per agent"),
+    c.node(*gen[:2], gen[2], NH, "GenAI Observability", t("에이전트별 토큰과 비용", "Tokens, cost per agent"),
            icon="monitoring", frames=fr("genai_obs"))
-    c.node(*omni[:2], omni[2], NH, "CloudWatch Omni", t("트레이스 추적, 비교, 경보", "traces, compare, alarms"),
+    c.node(*omni[:2], omni[2], NH, "CloudWatch Omni", t("트레이스 추적, 비교, 경보", "Trace, compare, alert"),
            icon="search", frames=fr("omni"))
     c.node(*cc[:2], cc[2], NH, "Claude Code", t("aws-core 플러그인 (Omni skills)", "aws-core plugin (Omni skills)"),
            icon="terminal", kind="input", frames=fr("claude_code"))
@@ -96,25 +96,25 @@ def draw(lang: str, slug: str, focus: set[str] | None = None, heading: tuple[str
 
     # ① 설계 질문 전달: engineer → docs agent
     c.path(c.hline(eng[0] + eng[2], row1, doc[0]), flow="ask", frames=fr("s1"))
-    _framed_step(c, 1, 268, row1, flow="ask", title=t("설계 질문 전달", "Send a design question"), side="above", frames=fr("s1"))
+    _framed_step(c, 1, 268, row1, flow="ask", title=t("설계 질문 전달", "Send question"), side="above", frames=fr("s1"))
     # ② 코드 에이전트 호출: docs agent → code agent
     c.path(c.hline(doc_r, row1, code_l), flow="ask", frames=fr("s2"))
-    _framed_step(c, 2, (doc_r + code_l) // 2, row1, flow="ask", title=t("코드 에이전트 호출", "Call the code agent"),
+    _framed_step(c, 2, (doc_r + code_l) // 2, row1, flow="ask", title=t("코드 에이전트 호출", "Call code agent"),
                  side="above", frames=fr("s2"))
     # ③ 모델 호출: both agents → Amazon Bedrock (into its top, 76 px apart; the code agent's line runs above the CloudWatch group)
     c.path(c.vline(380, code_b, bed_top), flow="ask", frames=fr("s3"))
     c.path(c.elbow_vhv(736, code_b, 456, bed_top, mid=416), flow="ask", frames=fr("s3"))
-    _framed_step(c, 3, 380, 384, flow="ask", title=t("모델 호출", "Call the model"), side="left", frames=fr("s3"))
+    _framed_step(c, 3, 380, 384, flow="ask", title=t("모델 호출", "Call model"), side="left", frames=fr("s3"))
     # ④ 스팬 전송: the AgentCore Runtime group → the Amazon CloudWatch group
     c.path(c.vline(816, zone_b, cw_top), flow="spans", frames=fr("s4"))
     _framed_step(c, 4, 816, 392, flow="spans", title=t("스팬 전송", "Send spans"), side="right", frames=fr("s4"))
     # ⑤ 스팬 조회: Claude Code → CloudWatch Omni (down the right side, past the AgentCore Runtime group)
     c.path(c.L_hv(cc[0] + cc[2], 72 + NH // 2, 960, omni[1]), flow="fix", frames=fr("s5"))
-    _framed_step(c, 5, 960, 296, flow="fix", title=t("스팬 조회", "Read spans"), side="right", frames=fr("s5"))
+    _framed_step(c, 5, 960, 296, flow="fix", title=t("스팬 조회", "Query spans"), side="right", frames=fr("s5"))
     # ⑥ 수정본 배포: Claude Code → code agent (straight down into its top)
     cx = code[0] + code[2] // 2
     c.path(c.vline(cx, 72 + NH, 264), flow="fix", frames=fr("s6"))
-    _framed_step(c, 6, cx, 160, flow="fix", title=t("수정본 배포", "Deploy the fix"), side="left", frames=fr("s6"))
+    _framed_step(c, 6, cx, 160, flow="fix", title=t("수정본 배포", "Deploy fix"), side="left", frames=fr("s6"))
 
     if heading:                                           # the chapter's kicker and title in the top band: always drawn
         kicker, title = heading
@@ -128,6 +128,8 @@ def build(lang: str) -> list[tuple[str, Canvas]]:
     figures = _video_build().FIGURES
     out = [("architecture", draw(lang, "architecture"))]
     for n in range(1, 6):
-        texts = figures[f"fig-ch{n}"][lang]
+        texts = figures[f"fig-ch{n}"].get(lang)
+        if texts is None:                                 # the chapter pictures are the Korean video's only
+            continue
         out.append((f"chapter-{n}", draw(lang, f"chapter-{n}", FOCUS[n], (texts["kicker"], texts["title"]))))
     return out
