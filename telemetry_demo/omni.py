@@ -104,6 +104,17 @@ def _poll(query, sql: str) -> list[dict] | None:
     return None
 
 
+def query_problem(query=run_sql) -> str | None:
+    """One small query before any paid run: None when Omni answers, else the kind of the failure (no message text)."""
+    try:
+        query(session_spans_sql(f"{config.PREFIX}-check"))
+    except ClientError as error:
+        return f"ClientError {error.response.get('Error', {}).get('Code', '?')}"
+    except (RuntimeError, BotoCoreError) as error:
+        return type(error).__name__
+    return None
+
+
 def wait_for_trace(session_id: str, timeout: int = 900, every: int = 30, query=run_sql,
                    expect: dict | None = None) -> dict | None:
     """Query every `every` seconds until the root span is there and the span count stopped growing.

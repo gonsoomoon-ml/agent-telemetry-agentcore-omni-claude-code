@@ -88,6 +88,10 @@ def main() -> None:
     if "doc_agent" not in current.get("runtimes", {}):
         say("deploy first: the document agent is not in .demo-state.json")
         sys.exit(1)
+    kind = omni.query_problem()  # before any paid run: can Omni answer at all?
+    if kind:
+        say(f"Omni did not answer a test query ({kind}): no question was sent")
+        sys.exit(1)
     try:
         written = measure(args.label, args.runs, current)
     except Exception as error:  # a traceback could print an ARN; say() masks the account

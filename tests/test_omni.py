@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from botocore.exceptions import ClientError
 
 from telemetry_demo import config, omni
 
@@ -174,3 +175,19 @@ def test_wait_gives_up_when_every_poll_fails(monkeypatch):
 def test_wait_does_not_hide_a_bad_session_id():
     with pytest.raises(ValueError):
         omni.wait_for_trace("x' OR '1'='1", query=lambda sql: ROWS)
+
+
+def test_query_problem_is_none_when_omni_answers():
+    sent = []
+    assert omni.query_problem(query=lambda sql: sent.append(sql) or []) is None
+    assert len(sent) == 1 and "agenttelemetry-check" in sent[0]
+
+
+@pytest.mark.parametrize("error, kind", [
+    (ClientError({"Error": {"Code": "AccessDeniedException", "Message": "user 123456789012 in space-1"}},
+                 "StartTelemetryQuerySession"), "ClientError AccessDeniedException"),
+    (RuntimeError("Omni query ended with status Failed in space-1"), "RuntimeError")])
+def test_query_problem_names_only_the_kind(error, kind):
+    def query(sql):
+        raise error
+    assert omni.query_problem(query=query) == kind

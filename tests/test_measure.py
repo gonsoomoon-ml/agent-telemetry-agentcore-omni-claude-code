@@ -49,3 +49,19 @@ def test_run_writes_nothing_when_a_trace_is_missing(tmp_path, monkeypatch, capsy
     assert "s-2" in missing[0] and "'total_tokens': 210" in missing[0] and "'tool_calls': 5" in missing[0]
     assert "'code_input_tokens': 199" in missing[0]
     assert "s-1" not in missing[0]
+
+
+def test_main_sends_no_question_when_omni_does_not_answer(monkeypatch, capsys):
+    import pytest
+
+    def must_not_run(*args, **kwargs):
+        pytest.fail("a question was sent")
+    monkeypatch.setattr(measure.state, "load", lambda: {"runtimes": {"doc_agent": {}}})
+    monkeypatch.setattr(measure.omni, "query_problem", lambda: "ClientError AccessDeniedException")
+    monkeypatch.setattr(measure, "measure", must_not_run)
+    monkeypatch.setattr(sys, "argv", ["measure.py", "run", "--label", "check", "--runs", "1"])
+    with pytest.raises(SystemExit) as stop:
+        measure.main()
+    assert stop.value.code == 1
+    assert capsys.readouterr().out == ("Omni did not answer a test query (ClientError AccessDeniedException): "
+                                       "no question was sent\n")
