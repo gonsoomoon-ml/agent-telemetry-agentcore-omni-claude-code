@@ -871,14 +871,14 @@ def test_read_state_reads_the_working_copy_and_omni_through_its_query(tmp_path):
         "doc_agent": {"id": "d", "arn": "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/d", "version": "1"}},
         "alert": {"id": "a", "space_id": "s"}})
     asked = []
-    rows = [{"traceId": "t2", "session": "agenttelemetry-slow-2", "started": "2026-12-07T17:26:01.222", "seconds": "14.8", "tool_calls": "4"},
-            {"traceId": "t1", "session": "agenttelemetry-slow-1", "started": "2026-12-07T17:16:29.015", "seconds": "47.9", "tool_calls": "39"}]
+    rows = [{"traceId": "t2", "session": "agenttelemetry-slow-2", "started": "2026-12-07T17:26:01.222", "seconds": "14.8", "tool_calls": "4", "code_spans": "1"},
+            {"traceId": "t1", "session": "agenttelemetry-slow-1", "started": "2026-12-07T17:16:29.015", "seconds": "47.9", "tool_calls": "39", "code_spans": "1"}]
     now = datetime(2026, 12, 7, 17, 36, 29, 15000, tzinfo=timezone.utc)
     state = take_state.read_state(work, query=lambda sql: asked.append(sql) or rows, now=now)
     assert state["deployed"] is True and state["code_state"] == "modified" and state["code_version"] == 3 and state["alert"] is True
     assert [s["session"] for s in state["slow_sessions"]] == ["agenttelemetry-slow-2", "agenttelemetry-slow-1"]
     assert state["slow_sessions"][1] == {"session": "agenttelemetry-slow-1", "trace_id": "t1", "trace_seconds": 47.9,
-                                         "tool_calls": 39, "minutes_ago": 20.0}
+                                         "tool_calls": 39, "minutes_ago": 20.0, "kind": "before"}
     assert "agenttelemetry-slow-%" in asked[0] and "3 HOUR" in asked[0]
     assert "123456789012" not in json.dumps(state)
 
@@ -897,3 +897,50 @@ def test_every_console_and_omni_take_opens_privately():
         assert surfaces, f"{path.parent.name} names no surface"
         if re.search(r"'(console|omni)'", surfaces.group(1)):
             assert "openPrivately(" in source, f"{path.parent.name} films the console or Omni without openPrivately"
+
+
+def _slow(session, tool_calls, minutes_ago, kind):
+    return {"session": session, "trace_id": f"t-{session}", "trace_seconds": 40.0, "tool_calls": tool_calls,
+            "minutes_ago": minutes_ago, "kind": kind}
+
+
+def test_a_slow_trace_without_the_code_agent_s_spans_counts_for_neither_window():
+    state = {"deployed": True, "code_state": "before", "code_version": 1, "alert": False,
+             "slow_sessions": [_slow("fresh", 2, 5.0, "partial"), _slow("old", 39, 70.0, "before")]}
+    assert len(take_state.differences(state, {"slow_before_within": 45})) == 1    # the fresh one is not a before run yet
+    assert len(take_state.differences(state, {"slow_after_within": 45})) == 1     # nor an after run
+    only_before = {**state, "slow_sessions": [_slow("b", 39, 5.0, "before")]}
+    assert take_state.differences(only_before, {"slow_before_within": 45}) == []
+    assert len(take_state.differences(only_before, {"slow_after_within": 45})) == 1
+
+
+def test_read_state_tells_before_after_and_partial_apart_and_skips_a_trace_without_its_root(tmp_path):
+    row = lambda t, calls, code, seconds="40.0": {"traceId": t, "session": f"agenttelemetry-slow-{t}", "started": "2026-12-07T17:00:00",
+                                                  "seconds": seconds, "tool_calls": str(calls), "code_spans": str(code)}
+    rows = [row("b", 39, 1), row("a", 4, 1), row("p", 2, 0), row("m", 12, 1), row("noroot", 39, 1, seconds=None)]
+    state = take_state.read_state(_working_copy(tmp_path), query=lambda sql: rows)
+    assert {s["trace_id"]: s["kind"] for s in state["slow_sessions"]} == {"b": "before", "a": "after", "p": "partial", "m": "partial"}
+
+
+def _cli(monkeypatch, tmp_path, capsys, argv, query=lambda sql: []):
+    monkeypatch.setenv("DEMO_WORKDIR", str(_working_copy(tmp_path)))
+    code = take_state.main(argv, query=query)
+    return code, capsys.readouterr().out
+
+
+def test_take_state_s_command_line_exits_0_1_or_2(monkeypatch, tmp_path, capsys):
+    code, out = _cli(monkeypatch, tmp_path, capsys, [])
+    assert code == 0 and json.loads(out)["deployed"] is False
+    assert _cli(monkeypatch, tmp_path / "1", capsys, ["--need", '{"deployed": false}']) == (0, "")
+    code, out = _cli(monkeypatch, tmp_path / "2", capsys, ["--need", '{"deployed": true}'])
+    assert (code, out) == (1, "deployed: want true, is false\n")
+    for i, bad in enumerate(('{"deployed": tru', '{"deploy": true}', '[1]')):
+        code, out = _cli(monkeypatch, tmp_path / f"bad{i}", capsys, ["--need", bad])
+        assert code == 2 and len(out.strip().splitlines()) == 1, (bad, out)
+
+
+def test_a_failed_omni_query_prints_its_kind_only(monkeypatch, tmp_path, capsys):
+    def fails(sql):
+        raise RuntimeError("AccessDenied for arn:aws:iam::123456789012:user/someone")
+    code, out = _cli(monkeypatch, tmp_path, capsys, [], query=fails)
+    assert code == 2 and out.strip() == "take_state: the state could not be read: RuntimeError"

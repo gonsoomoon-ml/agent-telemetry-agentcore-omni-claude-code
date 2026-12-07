@@ -11,9 +11,13 @@ DEMO_VIDEO_OUT or demo_video/out). The state:
   alert          the state file records the demo's Omni alert
   slow_sessions  the slow question's traces in Omni from the last 3 hours, newest first: session, trace_id,
                  trace_seconds (the document agent's root span), tool_calls (every execute_tool span of the trace, the
-                 document agent's call of the code agent included), minutes_ago
+                 document agent's call of the code agent included), minutes_ago, kind: "before" (the trace holds the
+                 code agent's span "invoke_agent code_agent" and 20 or more tool calls), "after" (that span and 8 or
+                 fewer), else "partial" (the code agent's spans have not arrived yet, or a count in between)
 Wants (--need): deployed, code_state, alert (equal); min_code_version (>=); slow_before_within, slow_after_within
-(minutes: the newest slow session with tool_calls >= 20, or <= 8, is at most that old).
+(minutes: the newest slow session of kind "before", or "after", is at most that old).
+Exit 0 (printed, or nothing differs), 1 (differences), 2 (a --need that is not a JSON object of known wants, or the
+state could not be read: only the error's kind is printed).
 Nothing printed holds an account number, an ARN or an Omni space or profile ID. Named take_state, not demo_state:
 plan 1's scripts/demo_state.py switches the code agent's file, this only reads.
 """
@@ -50,7 +54,8 @@ def slow_sessions_sql(hours: int = HOURS) -> str:
   MIN(`@timestamp`) AS started,
   MAX(CASE WHEN name = 'POST /invocations' AND resource['attributes']['service.name'] LIKE '{DOC_SERVICE}%'
       THEN CAST(durationNano AS DOUBLE) / 1e9 END) AS seconds,
-  SUM(CASE WHEN name LIKE 'execute_tool %' THEN 1 ELSE 0 END) AS tool_calls
+  SUM(CASE WHEN name LIKE 'execute_tool %' THEN 1 ELSE 0 END) AS tool_calls,
+  SUM(CASE WHEN name = 'invoke_agent code_agent' THEN 1 ELSE 0 END) AS code_spans
 FROM traces.default
 WHERE {window}
   AND traceId IN (SELECT DISTINCT traceId FROM traces.default
@@ -72,6 +77,15 @@ def _started(value: str) -> datetime:
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
+def kind(tool_calls: int, has_code_agent: bool) -> str:
+    """"before", "after" or "partial" for one slow trace (see the module's text)."""
+    if has_code_agent and tool_calls >= BEFORE_MIN_CALLS:
+        return "before"
+    if has_code_agent and tool_calls <= AFTER_MAX_CALLS:
+        return "after"
+    return "partial"
+
+
 def read_state(work: Path | None = None, query=_omni_query, now: datetime | None = None) -> dict:
     work = Path(work) if work else workdir()
     state_file = work / ".demo-state.json"
@@ -90,6 +104,7 @@ def read_state(work: Path | None = None, query=_omni_query, now: datetime | None
                          "trace_seconds": round(float(row["seconds"]), 1),
                          "tool_calls": int(float(row.get("tool_calls") or 0)),
                          "minutes_ago": round((now - _started(row["started"])).total_seconds() / 60, 1)})
+        sessions[-1]["kind"] = kind(sessions[-1]["tool_calls"], int(float(row.get("code_spans") or 0)) > 0)
     sessions.sort(key=lambda s: s["minutes_ago"])
     return {"deployed": all(agent in runtimes for agent in ("code_agent", "doc_agent")),
             "code_state": "before" if same else "modified",
@@ -102,6 +117,11 @@ def _shown(value) -> str:
     if value is None:
         return "none"
     return json.dumps(value) if isinstance(value, bool) else str(value)
+
+
+def _kind(session: dict) -> str:
+    """The session's kind; a session written without one (by hand) is classed by its count alone."""
+    return session.get("kind") or kind(session["tool_calls"], True)
 
 
 def _newest(sessions: list[dict], fits) -> dict | None:
@@ -122,10 +142,8 @@ def differences(state: dict, want: dict) -> list[str]:
         if is_ is None or is_ < want["min_code_version"]:
             lines.append(f"code_version: want {want['min_code_version']} or more, is {_shown(is_)}")
     for key, what, fits in (
-            ("slow_before_within", f"before the fix ({BEFORE_MIN_CALLS} or more tool calls)",
-             lambda s: s["tool_calls"] >= BEFORE_MIN_CALLS),
-            ("slow_after_within", f"after the fix ({AFTER_MAX_CALLS} or fewer tool calls)",
-             lambda s: s["tool_calls"] <= AFTER_MAX_CALLS)):
+            ("slow_before_within", f"before the fix ({BEFORE_MIN_CALLS} or more tool calls)", lambda s: _kind(s) == "before"),
+            ("slow_after_within", f"after the fix ({AFTER_MAX_CALLS} or fewer tool calls)", lambda s: _kind(s) == "after")):
         if key not in want:
             continue
         newest = _newest(state["slow_sessions"], fits)
@@ -135,28 +153,37 @@ def differences(state: dict, want: dict) -> list[str]:
     return lines
 
 
-def main() -> None:
+def main(argv=None, query=_omni_query) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--need", help="the wanted state as JSON, e.g. '{\"deployed\": true}'")
-    args = parser.parse_args()
-    want = json.loads(args.need) if args.need else None
-    unknown = sorted(set(want or {}) - set(WANTS))
-    if unknown:   # before any query
-        print(f"take_state: unknown want: {', '.join(unknown)} (known: {', '.join(WANTS)})")
-        sys.exit(2)
+    args = parser.parse_args(argv)
+    want = None
+    if args.need is not None:
+        try:
+            want = json.loads(args.need)
+        except json.JSONDecodeError:
+            print("take_state: --need is not JSON")
+            return 2
+        if not isinstance(want, dict):
+            print("take_state: --need is not a JSON object")
+            return 2
+        unknown = sorted(set(want) - set(WANTS))
+        if unknown:   # before any query
+            print(f"take_state: unknown want: {', '.join(unknown)} (known: {', '.join(WANTS)})")
+            return 2
     try:
-        state = read_state()
-    except Exception as error:   # Omni's message may name the account: only the kind is printed
+        state = read_state(query=query)
+    except Exception as error:   # Omni's message may name the account or a user: only the kind is printed
         print(f"take_state: the state could not be read: {type(error).__name__}")
-        sys.exit(2)
+        return 2
     if want is None:
         print(json.dumps(state, indent=2))
-        return
+        return 0
     lines = differences(state, want)
     for line in lines:
         print(line)
-    sys.exit(1 if lines else 0)
+    return 1 if lines else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

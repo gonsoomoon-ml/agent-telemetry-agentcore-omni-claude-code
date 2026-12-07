@@ -1,42 +1,17 @@
 // Take 40-omni-trace: the trace of the newest slow run before the fix (take_state.py's slow_sessions), opened from
 // Omni's Agent traces and shown full size: the timeline, the code agent's bar, its read_file rows one after another,
-// and the chips above (duration, tokens, cost). The range is narrowed as in 30-omni-find, so the trace is in the table.
+// and the chips above (duration, tokens, cost). The range is narrowed to that run (lib/omni.mjs), so the trace is in the
+// table.
 //   demo_video/scenes/record.sh 40-omni-trace 180
 // Shots (each with its rec.text): detail, timeline, code_agent_bar, read_rows, chips.
+import { openView, narrow, newestBefore, rangeMinutes } from '../lib/omni.mjs';
 import { openPrivately, stillPrivate } from '../lib/private.mjs';
-import { demoState, needState } from '../lib/state.mjs';
+import { needState } from '../lib/state.mjs';
 import { kit } from '../lib/take.mjs';
 
 export const surfaces = ['omni'];
 
-const BEFORE_MIN_CALLS = 20;   // take_state.py: a slow run before the fix has 20 or more tool calls
-const READ_ROWS = 6;           // the read_file rows in the read_rows shot (with the chat rows between them)
 const BOTTOM = 1010;           // the command center's top edge on the frame: no shot reaches below it
-
-/** From Omni's home, open one of its views by its name and wait for `ready` to show. */
-async function openView(page, rec, name, ready) {
-  await page.getByText(name, { exact: true }).first().waitFor({ timeout: 30000 });
-  await rec.tap(page.getByText(name, { exact: true }).first(), { key: name.toLowerCase().replace(/\s+/g, '_') });
-  await page.getByText(ready, { exact: true }).first().waitFor({ timeout: 30000 });
-  await page.waitForTimeout(3000);
-  await stillPrivate(page, 'omni');
-}
-
-/** Narrow the view's range to the past `minutes` minutes (the picker's time expression). */
-async function narrow(page, rec, minutes) {
-  await rec.tap(page.locator('button[aria-haspopup=dialog]', { hasText: /^Past / }).first(), { key: 'range' });
-  const expression = page.locator('input[aria-label="Time expression"]');
-  await expression.waitFor({ timeout: 10000 });
-  await expression.fill('');
-  await page.keyboard.type(`${minutes}m`, { delay: 120 });
-  await page.waitForTimeout(600);
-  await page.keyboard.press('Enter');
-  rec.note('range', { minutes });
-  await page.getByText(`Past ${minutes} minutes`, { exact: true }).first().waitFor({ timeout: 15000 });
-  await page.mouse.move(24, 600);   // off the picker (its tooltip closes) onto the empty rail: no chart under the mouse
-  await page.waitForTimeout(8000);
-  await stillPrivate(page, 'omni');
-}
 
 /** The union of the elements' rectangles in the camera's page coordinates (each gets data-demo=`name`-<i>), cut at
  * `bottom`; null when none matches. */
@@ -52,9 +27,8 @@ const union = (page, name, selector, { first = 0, count = 99, bottom = 1080, rig
 
 export default async function storyboard({ page, rec, option }) {
   await needState({ deployed: true, slow_before_within: 60 });
-  const newest = (await demoState()).slow_sessions.find(s => s.tool_calls >= BEFORE_MIN_CALLS);
-  if (!newest) throw new Error('no slow run before the fix in Omni');
-  const minutes = Math.ceil(newest.minutes_ago) + 4;
+  const newest = await newestBefore();
+  const minutes = rangeMinutes(newest);
   await openPrivately(page, 'omni');
   await page.getByText('Agent traces', { exact: true }).first().waitFor({ timeout: 30000 });
   await rec.install();
@@ -106,31 +80,59 @@ export default async function storyboard({ page, rec, option }) {
   await cam.hold(7000);
   await cam.reset('wide');
 
-  // the span list scrolled (its own scroll box, smoothly) until the code agent's row is at its top: its read_file rows
-  // fill the list below it
-  await page.evaluate(() => {
-    const row = document.querySelector('[data-demo="code-row"]');
-    let box = row?.parentElement;
-    while (box && !(box.scrollHeight > box.clientHeight + 10 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-    if (box) box.scrollBy({ top: row.getBoundingClientRect().top - box.getBoundingClientRect().top - 40, behavior: 'smooth' });
+  // the span list scrolled (its own scroll box, at once: a smooth scroll overshoots) until the code agent's row is
+  // where the list's first row was: then its read_file calls, one file each, fill the list below it with the model
+  // calls between them. The list is virtualized, so the row is found again by its name after each step.
+  const listTop = await page.evaluate(() => {
+    const tops = [...document.querySelectorAll('button[aria-pressed]')].map(b => {
+      let r = b; while (r && r.getBoundingClientRect().width <= 1000) r = r.parentElement;
+      return r ? r.getBoundingClientRect() : null;
+    }).filter(r => r && r.height > 0 && r.top > 300).map(r => r.top);
+    return Math.min(...tops);
   });
+  for (let step = 0; step < 4; step++) {
+    const off = await page.evaluate(top => {
+      const name = [...document.querySelectorAll('button[aria-pressed]')]
+        .find(b => b.textContent.trim().replace(/\s+/g, ' ') === 'invoke_agent code_agent');
+      if (!name) return null;
+      let box = name.parentElement;
+      while (box && !(box.scrollHeight > box.clientHeight + 10 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      let row = name; while (row && row.getBoundingClientRect().width <= 1000) row = row.parentElement;
+      const off = Math.round(row.getBoundingClientRect().top - top);
+      if (box && Math.abs(off) > 1) box.scrollTop += off;
+      return off;
+    }, listTop);
+    if (off === null) throw new Error("the code agent's row is not in the span list");
+    await page.waitForTimeout(400);
+    if (Math.abs(off) <= 1) break;
+  }
   rec.note('scrolled_to_code_agent');
-  await page.waitForTimeout(2500);
-  const reads = await page.evaluate(([n, bottom]) => {
-    const up = (e, fits) => { while (e && !fits(e.getBoundingClientRect())) e = e.parentElement; return e; };
-    const rows = [...document.querySelectorAll('button[aria-pressed]')]
-      .filter(b => /^execute_tool ?read_file$/.test(b.textContent.trim()))
-      .map(b => up(b, r => r.width > 1000))
-      .filter(r => { const b = r?.getBoundingClientRect(); return b && b.height > 0 && b.top > 150 && b.bottom < bottom; })
-      .slice(0, n);
-    if (!rows.length) return null;
-    rows[0].setAttribute('data-demo', 'read-first'); rows[rows.length - 1].setAttribute('data-demo', 'read-last');
-    const a = window.__cam.rect('[data-demo="read-first"]'), b = window.__cam.rect('[data-demo="read-last"]');
-    return { x: a.x, y: a.y, w: a.w, h: b.y + b.h - a.y, shown: rows.length };
-  }, [READ_ROWS, BOTTOM]);
-  if (!reads) throw new Error('no read_file row on the screen');
-  rec.note('read_rows', { rows: reads.shown });
-  await cam.region('read_rows', reads.x, reads.y, reads.w, reads.h, { pad: 12, kmax: 1.6 }, 'read_file, one file a call');
+  await page.waitForTimeout(1500);
+  // the region: from the code agent's row, a whole number of rows tall (to the bottom of the screen, above the command
+  // center's input if it still shows) and 16:9 wide (names and bars), so the frame shows whole rows only
+  const reads = await page.evaluate(() => {
+    const names = [...document.querySelectorAll('button[aria-pressed]')].filter(b => b.getBoundingClientRect().height > 0);
+    const codeName = names.find(b => b.textContent.trim().replace(/\s+/g, ' ') === 'invoke_agent code_agent');
+    if (!codeName) return null;
+    let code = codeName;
+    while (code && code.getBoundingClientRect().width <= 1000) code = code.parentElement;
+    code.setAttribute('data-demo', 'code-row-now');
+    const box = code.getBoundingClientRect();
+    const input = [...document.querySelectorAll('[data-testid=floating-command-center] [role=combobox]')]
+      .map(e => e.getBoundingClientRect()).find(r => r.height > 0);
+    const bottom = Math.min(window.innerHeight - 4, input ? input.top - 4 : Infinity);
+    const rows = Math.min(Math.floor((bottom - box.top) / box.height), Math.floor(box.width * 9 / 16 / box.height));
+    const shown = names.filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.top >= box.top && r.bottom <= box.top + rows * box.height && /^execute_tool ?read_file$/.test(b.textContent.trim());
+    }).length;
+    const a = window.__cam.rect('[data-demo="code-row-now"]');
+    const h = rows * a.h;
+    return { x: a.x, y: a.y, w: h * 16 / 9, h, rows, shown };
+  });
+  if (!reads || !reads.shown) throw new Error('no read_file row below the code agent on the screen');
+  rec.note('read_rows', { rows: reads.rows, read_file: reads.shown });
+  await cam.region('read_rows', reads.x, reads.y, reads.w, reads.h, { pad: 0, kmax: 3, anchorTop: true }, 'read_file, one file a call');
   await rec.text('read_rows');
   await cam.hold(7000);
 
