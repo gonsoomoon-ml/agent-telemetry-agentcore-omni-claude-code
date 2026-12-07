@@ -24,7 +24,8 @@
       "Bash(git status --short)",
       "Bash(uv run python scripts/alert.py:*)",
       "Edit(~/agent-telemetry-agentcore-omni-claude-code/agents/**)",
-      "Edit(~/agent-telemetry-agentcore-omni-claude-code/tests/**)"
+      "Edit(~/agent-telemetry-agentcore-omni-claude-code/tests/**)",
+      "Bash(REQUIRE_FIX=1 uv run pytest:*)"
     ],
     "deny": [
       "Bash(aws:*)",

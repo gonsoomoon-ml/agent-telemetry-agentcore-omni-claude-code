@@ -102,7 +102,6 @@ export default async function storyboard({ page, rec, option }) {
   // prompt 2: the fix, the tests and the deployment; notes and short shots as their rows show
   const seen = {};
   const watch = async r => {
-    const joined = r.join('\n');
     if (!seen.tests_passed) {
       const k = r.findIndex(l => /\b\d+ passed\b/.test(l) && !/\bfailed\b|\berror/.test(l));
       if (k >= 0) {
@@ -114,9 +113,13 @@ export default async function storyboard({ page, rec, option }) {
         await cam.reset('wide');
       }
     }
-    if (!seen.deploy_started && /uv run python scripts\/deploy\.py/.test(joined)) { seen.deploy_started = true; rec.note('deploy_started'); }
+    // the deployment itself (the tool's row, not deploy.py --help and not Claude Code's words about it), and the first row after it that says READY other than the script's
+    // "waiting for READY" (its own "Runtime … READY (223s)", or Claude Code's words when the shell ran in the background)
+    if (!seen.deploy_started && r.some(l => /Bash\(uv run python scripts\/deploy\.py/.test(l) && !/--help/.test(l))) {
+      seen.deploy_started = true; rec.note('deploy_started');
+    }
     if (seen.deploy_started && !seen.deploy_ready) {
-      const k = r.findIndex(l => /\bREADY\b/.test(l));
+      const k = r.findIndex(l => /\bREADY\b/.test(l) && !/waiting for READY/.test(l));
       if (k >= 0) {
         seen.deploy_ready = true;
         rec.note('deploy_ready');

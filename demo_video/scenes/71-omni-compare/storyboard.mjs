@@ -46,8 +46,10 @@ export default async function storyboard({ page, rec, option }) {
   if (!line) throw new Error("70-rerun's texts hold no line of the slow question");
   const after = (await demoState()).slow_sessions.find(s => s.session === line.session);
   if (!after || after.kind !== 'after') throw new Error(`the rerun's session is not in Omni as a run after the fix yet (${after ? after.kind : 'not found'})`);
-  if (after.tool_calls !== line.code_tool_calls + 1) {
-    throw new Error(`the rerun's trace is not complete yet: ${after.tool_calls} tool calls, the line said ${line.code_tool_calls} + 1`);
+  // the trace counts every execute_tool span: the code agent's, plus the document agent's lookup_spec and ask_code_agent
+  // (the 20:47 before run: 37 + 2 = 39; the rerun: 1 + 2 = 3)
+  if (after.tool_calls !== line.code_tool_calls + 2) {
+    throw new Error(`the rerun's trace is not complete yet: ${after.tool_calls} tool calls, the line said ${line.code_tool_calls} + 2`);
   }
   const before = await newestBefore();
   const minutes = rangeMinutes(before);

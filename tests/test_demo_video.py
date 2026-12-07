@@ -590,7 +590,9 @@ def test_operator_settings_hold_the_rehearsed_tools_and_the_brief_s_values():
         "Bash(uv run python scripts/alert.py:*)",                 # the rehearsal's prompt 3 stopped without it
         # the same scope as ./agents/** and ./tests/**, still matching after Claude Code has changed its folder
         "Edit(~/agent-telemetry-agentcore-omni-claude-code/agents/**)",
-        "Edit(~/agent-telemetry-agentcore-omni-claude-code/tests/**)"]
+        "Edit(~/agent-telemetry-agentcore-omni-claude-code/tests/**)",
+        # the tests with the fix required (README): dontAsk refused it under Bash(uv run pytest:*) in a take
+        "Bash(REQUIRE_FIX=1 uv run pytest:*)"]
     # refuses what is not allowed without a question, as -p did in the rehearsal (an interactive question's shape
     # changes from run to run); not the automatic mode
     assert s["permissions"]["defaultMode"] == "dontAsk"

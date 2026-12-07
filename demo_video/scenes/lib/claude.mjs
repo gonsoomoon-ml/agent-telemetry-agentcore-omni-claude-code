@@ -9,6 +9,9 @@
 import { term } from './plugin.mjs';
 
 const BUSY = 'esc to interrupt';
+// a shell Claude Code moved to the background (its tool's timeout) is still running: when it ends, Claude Code goes on
+// by itself, so its footer ("· 1 shell ·", "1 shell still running") counts as busy too
+const SHELL_RUNNING = /\b\d+ shells? still running\b|· \d+ shells? ·/;
 const ASKS = 'Do you want to';
 // The option rows of a dialog: a marked numbered row, whatever its text ("❯ 1. Yes", and the options of a question
 // Claude Code draws itself, whose texts the other agent writes), and an unmarked numbered row that reads Yes or No
@@ -134,7 +137,8 @@ export async function request(page, rec, cam, text, { limitMs = 600000, idleMs =
       await leaveClaude(page);
       throw new Error(`Claude Code asked a question (${q.kind}), which a take does not answer: ${shown}`);
     }
-    if (r.join('\n').includes(BUSY)) { busy = true; lastBusy = Date.now(); }
+    const screen = r.join('\n');
+    if (screen.includes(BUSY) || SHELL_RUNNING.test(screen)) { busy = true; lastBusy = Date.now(); }
     else if (busy && Date.now() - lastBusy >= idleMs) return { seconds: (Date.now() - t0) / 1000 };
     await page.waitForTimeout(400);
   }
