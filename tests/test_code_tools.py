@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import re
 from pathlib import Path
 
 import pytest
@@ -26,5 +28,48 @@ def test_read_file_stays_inside_the_sample_repo(bad):
     assert out.startswith("ERROR: no such file") and "Synthetic sample code" not in out
 
 
-def test_before_copy_is_the_starting_state():
-    assert BEFORE.read_bytes() == (REPO / "agents/code_agent/code_tools.py").read_bytes()
+FIX = REPO / "demo/fix/code_tools.py"
+WORKING = REPO / "agents/code_agent/code_tools.py"
+
+
+def with_search():  # the reference fix when it is there, and the working copy when it has search_code (Claude Code's own fix)
+    if os.environ.get("REQUIRE_FIX"):  # the working copy always: a copy without search_code then fails instead of being left out
+        return [WORKING]
+    return [p for p in (FIX, WORKING) if p.exists() and hasattr(load(p), "search_code")]
+
+
+needs_fix = pytest.mark.skipif(not FIX.exists(), reason="the reference fix is removed in a rehearsal copy")
+
+
+@pytest.mark.parametrize("path", with_search())
+def test_search_finds_every_expected_point(path):
+    lines = load(path).search_code(keywords=["rtx_timer"]).splitlines()
+    assert 4 <= len(lines) <= 40
+    for file, symbol in sample_repo.EXPECTED_POINTS:
+        assert any(l.startswith(f"{file}:") and symbol in l for l in lines), (file, symbol)
+
+
+@pytest.mark.parametrize("path", with_search())
+def test_search_line_format_and_no_match(path):
+    mod = load(path)
+    assert re.fullmatch(r"[\w/]+\.[ch]:\d+: \[[\w-]+\] .+", mod.search_code(keywords=["RTX_TIMER"]).splitlines()[0])
+    assert mod.search_code(keywords=[]) == "no match" and mod.search_code(keywords=[" ", "zzz_nothing"]) == "no match"
+
+
+@needs_fix
+def test_enclosing_symbol():
+    snippet = ["#define RTX_MS 8", "static void rtx_arm(int id)", "{", "    wheel_add(id, RTX_MS);", "}"]
+    fix = load(FIX)
+    assert fix.enclosing_symbol(snippet, 3) == "rtx_arm" and fix.enclosing_symbol(snippet, 0) == "-"
+
+
+@needs_fix
+def test_search_cuts_at_forty_lines():
+    out = load(FIX).search_code(keywords=["a"]).splitlines()
+    assert len(out) == 40 and re.fullmatch(r"\.\.\. \d+ more matches: use narrower keywords", out[-1])
+
+
+def test_working_copy_keeps_what_the_agent_imports():  # code_agent.py reads TOOLS and SYSTEM_PROMPT from this file in every state
+    mod = load(WORKING)
+    assert len(mod.TOOLS) >= 1 and isinstance(mod.SYSTEM_PROMPT, str) and mod.SYSTEM_PROMPT.strip()
+    assert callable(getattr(mod, "read_file", None)) or callable(getattr(mod, "search_code", None))
