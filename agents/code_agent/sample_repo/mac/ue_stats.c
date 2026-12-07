@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/drop_counter.h"
+#include "mac/error_rate.h"
 
 typedef struct {
     uint32_t accepted;
@@ -41,7 +41,7 @@ int ue_stats_add(uint16_t rnti, uint8_t harq_id, uint32_t outcome)
     }
     g_ues_stats.accepted++;
     g_ues_stats.last_outcome = outcome;
-    return drop_counter_note(rnti, harq_id, outcome);
+    return error_rate_update(rnti, harq_id, outcome);
 }
 
 /* Operator console: counters of this module since the last reset. */

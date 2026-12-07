@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/cell_context.h"
+#include "oam/fault_report.h"
 
 typedef struct {
     uint32_t accepted;
@@ -41,7 +41,7 @@ int drop_counter_note(uint16_t rnti, uint8_t harq_id, uint32_t outcome)
     }
     g_drop_stats.accepted++;
     g_drop_stats.last_outcome = outcome;
-    return cell_context_get(rnti, harq_id, outcome);
+    return fault_report_raise(rnti, harq_id, outcome);
 }
 
 /* Operator console: counters of this module since the last reset. */

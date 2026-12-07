@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/proc_state.h"
+#include "mac/proc_owner.h"
 
 #define PROC_TAB_SLOTS 64u
 
@@ -50,7 +50,7 @@ int proc_table_lookup(uint16_t rnti, uint8_t harq_id, uint32_t ack_bits)
     }
     slot->ack_bits = ack_bits;
     slot->uses++;
-    return proc_state_advance(rnti, harq_id, ack_bits);
+    return proc_owner_claim(rnti, harq_id, ack_bits);
 }
 
 /* Operator console: counters of this module since the last reset. */

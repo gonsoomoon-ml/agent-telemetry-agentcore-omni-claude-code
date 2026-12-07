@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/harq_feedback.h"
+#include "mac/tb_registry.h"
 
 #define DL_HARQ_SLOTS 16u
 
@@ -49,7 +49,7 @@ int dl_harq_on_feedback(uint16_t rnti, uint8_t harq_id, uint32_t feedback_word)
         return -1;
     }
     slot->last_feedback = feedback_word;
-    return harq_feedback_handle(rnti, harq_id, feedback_word);
+    return tb_registry_note(rnti, harq_id, feedback_word);
 }
 
 /* Operator console: counters of this module since the last reset. */

@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/retx_planner.h"
+#include "mac/rv_select.h"
 
 typedef struct {
     uint32_t accepted;
@@ -42,7 +42,7 @@ int nack_policy_decide(uint16_t rnti, uint8_t harq_id, uint32_t state)
     g_nack_pol_stats.accepted++;
     g_nack_pol_stats.last_state = state;
     uint32_t redundancy_version = (state == 2u) ? 2u : 0u;
-    return retx_plan_build(rnti, harq_id, redundancy_version);
+    return rv_select_next(rnti, harq_id, redundancy_version);
 }
 
 /* Operator console: counters of this module since the last reset. */

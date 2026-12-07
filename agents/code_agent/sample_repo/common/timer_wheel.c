@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/ack_tracker.h"
+#include "common/bucket_map.h"
 
 #define WHEEL_SLOTS 64u
 
@@ -50,7 +50,7 @@ int timer_wheel_insert(uint16_t rnti, uint8_t harq_id, uint32_t due_slot)
     }
     entry->due_slot = due_slot;
     entry->bucket = due_slot % WHEEL_SLOTS;
-    return ack_tracker_watch(rnti, harq_id, entry->bucket);
+    return bucket_map_place(rnti, harq_id, entry->bucket);
 }
 
 /* Operator console: counters of this module since the last reset. */

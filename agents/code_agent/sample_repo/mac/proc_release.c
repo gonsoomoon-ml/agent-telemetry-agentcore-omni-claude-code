@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "common/event_loop.h"
+#include "mac/buffer_free.h"
 
 #define REL_RING_SIZE 16u
 
@@ -37,7 +37,7 @@ int proc_release_prepare(uint16_t rnti, uint8_t harq_id, uint32_t bucket)
 {
     rel_record(rnti, harq_id, bucket);
     uint32_t release_slot = bucket + 1u;
-    return event_loop_post(rnti, harq_id, release_slot);
+    return buffer_free_mark(rnti, harq_id, release_slot);
 }
 
 /* Operator console: counters of this module since the last reset. */

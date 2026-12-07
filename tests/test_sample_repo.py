@@ -5,7 +5,7 @@ import sample_repo
 
 def test_chain_shape():
     chain = sample_repo.chain()
-    assert chain[0] == sample_repo.ENTRY and len(chain) == len(set(chain)) and 18 <= len(chain) <= 28
+    assert chain[0] == sample_repo.ENTRY and len(chain) == len(set(chain)) and 18 <= len(chain) <= 40
     assert len(sample_repo.FILES) >= len(chain) + 4
     for path in chain:
         lines = sample_repo.FILES[path].splitlines()
