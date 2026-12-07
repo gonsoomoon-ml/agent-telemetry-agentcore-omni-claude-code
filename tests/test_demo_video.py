@@ -499,3 +499,136 @@ def test_the_figure_says_what_the_script_says():
                  "GenAI Observability", "Claude Code", "설계 질문 전달", "코드 에이전트 호출", "스팬 전송", "스팬 조회", "수정본 배포"):
         assert text in svg, text
     assert not re.search(r"(?<!\d)\d{12}(?!\d)", svg)
+
+
+# ---- the operator's terminal (demo_video/tools/operator_pc) ----
+
+OPERATOR = VIDEO / "tools" / "operator_pc"
+
+
+def test_claude_code_calls_bedrock_in_another_region_and_cannot_run_aws():
+    s = json.loads((REPO / "demo_video/tools/operator_pc/settings.json").read_text())
+    assert s["env"]["CLAUDE_CODE_USE_BEDROCK"] == "1" and s["env"]["AWS_REGION"] == "us-east-1"
+    assert "Bash(aws:*)" in s["permissions"]["deny"] and "Bash(uv run:*)" in s["permissions"]["allow"]
+    assert "dangerously" not in json.dumps(s).lower()
+
+
+def test_operator_terminal_hides_the_machine():
+    src = (REPO / "demo_video/tools/operator_pc/run.sh").read_text()
+    assert all(w in src for w in ("env -i", "운영자 $ ", "-i lo", "demo/fix", "uv sync", ".demo-state.json"))
+    assert src.count("make_copy") >= 3      # defined once, called by prepare and by fresh
+
+
+def test_operator_settings_hold_the_rehearsed_tools_and_the_brief_s_values():
+    s = json.loads((OPERATOR / "settings.json").read_text())
+    assert s["env"] == {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1",
+                        "ANTHROPIC_MODEL": "us.anthropic.claude-sonnet-5-5", "DISABLE_AUTOUPDATER": "1",
+                        "DISABLE_TELEMETRY": "1"}
+    for rule in ("Skill", "mcp__plugin_aws-core_aws-mcp", "Edit(./agents/**)", "Edit(./tests/**)", "Bash(uv run:*)",
+                 "Bash(git diff:*)", "Bash(git status:*)"):
+        assert rule in s["permissions"]["allow"], rule
+    assert set(s["permissions"]["deny"]) == {"Bash(aws:*)", "Edit(./.demo-state.json)", "Edit(./telemetry_demo/**)",
+                                             "Edit(./scripts/**)", "Edit(./CLAUDE.md)", "Edit(~/.claude/**)"}
+
+
+def _fake_repo(tmp_path, with_fix: bool) -> Path:
+    """A small git repo with run.sh at its place (and demo/fix when asked), so make_copy runs on something known."""
+    repo = tmp_path / "repo"
+    (repo / OPERATOR.relative_to(REPO)).mkdir(parents=True)
+    for name in ("run.sh", "settings.json"):
+        (repo / OPERATOR.relative_to(REPO) / name).write_bytes((OPERATOR / name).read_bytes())
+    (repo / OPERATOR.relative_to(REPO) / "run.sh").chmod(0o755)
+    (repo / ".gitignore").write_text(".venv/\nbuild/\n.demo-state.json\ndemo_video/out/\n")
+    (repo / "README.md").write_text("demo\n")
+    if with_fix:
+        (repo / "demo/fix").mkdir(parents=True); (repo / "demo/fix/tools.py").write_text("fixed = True\n")
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                     *a], check=True, capture_output=True)
+    git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "start")
+    return repo
+
+
+def _fake_bin(tmp_path) -> Path:
+    """Stand-ins for uv and claude: uv sync makes .venv; claude records what it sees and answers like the real one
+    (an ARN with a 12-digit number in its answer, to see that check masks it)."""
+    bin_ = tmp_path / "bin"; bin_.mkdir()
+    (bin_ / "uv").write_text('#!/bin/sh\n[ "$1" = sync ] && mkdir -p .venv\nexit 0\n')
+    (bin_ / "claude").write_text(
+        '#!/bin/sh\n'
+        'env | cut -d= -f1 | sort > "$HOME/../claude-env.txt"\n'
+        'echo "HOME=$HOME PWD=$PWD CONFIG=${CLAUDE_CONFIG_DIR:-none}" >> "$HOME/../claude-seen.txt"\n'
+        'case "$1" in\n'
+        '  plugin) echo "  > aws-core@claude-plugins-official"; echo "    Version: 1.1.0"; echo "    Status: enabled" ;;\n'
+        '  -p) echo "ready, as arn:aws:iam::123456789012:user/x" ;;\n'
+        'esac\n')
+    for p in bin_.iterdir(): p.chmod(0o755)
+    return bin_
+
+
+def _operator_run(repo, tmp_path, *args, **extra):
+    env = isolated(tmp_path, PATH=f"{_fake_bin_path(tmp_path)}:/usr/bin:/bin", **extra)
+    return subprocess.run([str(repo / OPERATOR.relative_to(REPO) / "run.sh"), *args], capture_output=True, text=True,
+                          env=env, timeout=60)
+
+
+def _fake_bin_path(tmp_path) -> Path:
+    return tmp_path / "bin" if (tmp_path / "bin").exists() else _fake_bin(tmp_path)
+
+
+def _copy(tmp_path) -> Path:
+    return tmp_path / "out" / "operator-pc" / "home" / "agent-telemetry-agentcore-omni-claude-code"
+
+
+@pytest.mark.parametrize("with_fix", [True, False])
+def test_fresh_makes_a_clean_working_copy_without_the_fix_and_keeps_the_state_and_the_site(tmp_path, with_fix):
+    repo = _fake_repo(tmp_path, with_fix)
+    r = _operator_run(repo, tmp_path, "fresh")
+    assert r.returncode == 0, r.stdout + r.stderr
+    copy_ = _copy(tmp_path)
+    assert (copy_ / "README.md").exists() and (copy_ / ".venv").is_dir() and not (copy_ / "demo").exists()
+    git = lambda *a: subprocess.run(["git", "-C", str(copy_), *a], capture_output=True, text=True).stdout
+    assert git("status", "--porcelain") == "" and git("remote") == ""
+    assert len(git("log", "--oneline").splitlines()) == (2 if with_fix else 1)
+    (copy_ / ".demo-state.json").write_text('{"deployed": true}')
+    (copy_ / "build/site").mkdir(parents=True); (copy_ / "build/site/index.html").write_text("site")
+    (copy_ / "README.md").write_text("changed by Claude Code\n")
+    r = _operator_run(repo, tmp_path, "fresh")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (copy_ / ".demo-state.json").read_text() == '{"deployed": true}'
+    assert (copy_ / "build/site/index.html").read_text() == "site"
+    assert (copy_ / "README.md").read_text() == "demo\n" and git("status", "--porcelain") == ""
+    assert (repo / "demo/fix").exists() == with_fix                     # the repo itself is untouched
+
+
+def test_check_runs_claude_in_the_operator_s_own_home_and_masks_account_numbers(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    assert _operator_run(repo, tmp_path, "fresh").returncode == 0
+    r = _operator_run(repo, tmp_path, "check", CLAUDE_CONFIG_DIR=str(tmp_path / "not-this"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = r.stdout.strip().splitlines()
+    assert len(lines) == 3 and lines[0].startswith("ok:") and lines[1].startswith("ok:"), lines
+    assert lines[2] == "skipped: nothing deployed"
+    assert not re.search(r"\d{12}", r.stdout + r.stderr)
+    home = tmp_path / "out" / "operator-pc" / "home"
+    seen = (home.parent / "claude-seen.txt").read_text()
+    assert f"HOME={home} " in seen and "CONFIG=none" in seen and f"PWD={_copy(tmp_path)}" in seen
+    names = set((home.parent / "claude-env.txt").read_text().split())
+    assert "CLAUDE_CONFIG_DIR" not in names and "USER" not in names and "HOSTNAME" not in names
+
+
+def test_check_fails_when_a_state_file_exists_but_the_prompts_do_not(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    assert _operator_run(repo, tmp_path, "fresh").returncode == 0
+    (_copy(tmp_path) / ".demo-state.json").write_text("{}")
+    r = _operator_run(repo, tmp_path, "check")
+    assert r.returncode == 1 and "prompts/" in r.stdout.strip().splitlines()[-1], r.stdout
+
+
+def test_operator_run_sh_refuses_bad_usage_and_forget_deletes_only_its_folder(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    for args in ((), ("nope",), ("term", "extra")):
+        assert _operator_run(repo, tmp_path, *args).returncode == 2, args
+    (tmp_path / "out" / "operator-pc" / "home").mkdir(parents=True)
+    r = _operator_run(repo, tmp_path, "forget")
+    assert r.returncode == 0 and not (tmp_path / "out" / "operator-pc").exists()
+    assert (tmp_path / "out" / "session").is_dir()

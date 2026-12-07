@@ -1,0 +1,31 @@
+{
+  "env": {
+    "CLAUDE_CODE_USE_BEDROCK": "1",
+    "AWS_REGION": "us-east-1",
+    "ANTHROPIC_MODEL": "us.anthropic.claude-sonnet-5-5",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Skill",
+      "mcp__plugin_aws-core_aws-mcp",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(./agents/**)",
+      "Edit(./tests/**)",
+      "Bash(uv run:*)",
+      "Bash(git diff:*)",
+      "Bash(git status:*)"
+    ],
+    "deny": [
+      "Bash(aws:*)",
+      "Edit(./.demo-state.json)",
+      "Edit(./telemetry_demo/**)",
+      "Edit(./scripts/**)",
+      "Edit(./CLAUDE.md)",
+      "Edit(~/.claude/**)"
+    ]
+  }
+}
