@@ -29,6 +29,16 @@ def label(value: str) -> str:
     return value
 
 
+def masked(value):
+    """`value` with the account masked in every string inside it, before it is serialized: numbers are never
+    rewritten, and a trace_id (32 hex characters, not an account number) stays as it is."""
+    if isinstance(value, dict):
+        return {key: item if key == "trace_id" else masked(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [masked(item) for item in value]
+    return mask(value) if isinstance(value, str) else value
+
+
 def measure(name: str, runs: int, current: dict, invoke=invoking.invoke, wait=omni.wait_for_trace,
             pause=time.sleep) -> bool:
     """Send the slow question `runs` times, then wait for each trace. Writes the file only if every trace came.
@@ -54,7 +64,7 @@ def measure(name: str, runs: int, current: dict, invoke=invoking.invoke, wait=om
               "runs": records, "median": stats.summarize_runs(records)}
     MEASUREMENTS.mkdir(exist_ok=True)
     path = MEASUREMENTS / f"{name}.json"
-    path.write_text(mask(json.dumps(result, indent=2, ensure_ascii=False)) + "\n")
+    path.write_text(json.dumps(masked(result), indent=2, ensure_ascii=False) + "\n")
     say(f"wrote {path.relative_to(REPO)}: {result['median']}")
     return True
 

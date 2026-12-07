@@ -65,3 +65,16 @@ def test_main_sends_no_question_when_omni_does_not_answer(monkeypatch, capsys):
     assert stop.value.code == 1
     assert capsys.readouterr().out == ("Omni did not answer a test query (ClientError AccessDeniedException): "
                                        "no question was sent\n")
+
+
+def test_run_masks_strings_only_and_keeps_numbers_and_trace_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(measure, "MEASUREMENTS", tmp_path)
+    monkeypatch.setattr(measure, "REPO", tmp_path.parent)
+    trace_id = "abcdef123456789012abcdefabcdef12"          # 32 hex characters with 12 digits in a row
+    trace = {**TRACE, "trace_seconds": 47.123456789012, "trace_id": trace_id}   # exactly 12 decimals
+    assert measure.measure("check", 1, {}, invoke=fake_invoke(), wait=lambda s, expect: dict(trace),
+                           pause=lambda s: None)
+    data = json.loads((tmp_path / "check.json").read_text())
+    run = data["runs"][0]
+    assert run["trace"]["trace_seconds"] == 47.123456789012 and run["trace"]["trace_id"] == trace_id
+    assert run["answer"] == "arn:aws:bedrock-agentcore:us-west-2:<ACCOUNT>:runtime/x"
