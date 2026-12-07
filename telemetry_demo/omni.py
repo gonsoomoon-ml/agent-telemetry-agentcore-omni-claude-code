@@ -208,16 +208,27 @@ def alert_spaces(omni=None) -> list[str]:
             return ids
 
 
+def alerts_to_delete(state: dict, omni=None) -> list[tuple[str, str]]:
+    """(space ID, alert ID) of the alert recorded in `state`; without one, of every alert named config.ALERT_NAME
+    in each space of alert_spaces. The lookup only: nothing is deleted."""
+    if "alert" in state:
+        return [(state["alert"]["space_id"], state["alert"]["id"])]
+    client = omni or omni_client()
+    return [(space_id, alert_id) for space_id in alert_spaces(client) for alert_id in find_alerts(space_id, client)]
+
+
+def delete_alerts(state: dict, found: list[tuple[str, str]], omni=None) -> bool:
+    """Delete the alerts alerts_to_delete found, then drop the recorded one from `state`. False when none."""
+    if found:
+        client = omni or omni_client()
+        for space_id, alert_id in found:  # DeleteAlert gives no error for an alert that is already gone
+            client.delete_alert(spaceId=space_id, alertId=alert_id)
+    state.pop("alert", None)
+    return bool(found)
+
+
 def delete_alert(state: dict, omni=None) -> bool:
     """Delete the alert recorded in `state` (and drop it from `state`); without one, every alert named
     config.ALERT_NAME in each space of alert_spaces. False when there was none to delete."""
     client = omni or omni_client()
-    if "alert" in state:
-        found = [(state["alert"]["space_id"], state["alert"]["id"])]
-    else:
-        found = [(space_id, alert_id) for space_id in alert_spaces(client)
-                 for alert_id in find_alerts(space_id, client)]
-    for space_id, alert_id in found:  # DeleteAlert gives no error for an alert that is already gone
-        client.delete_alert(spaceId=space_id, alertId=alert_id)
-    state.pop("alert", None)
-    return bool(found)
+    return delete_alerts(state, alerts_to_delete(state, client), client)

@@ -126,3 +126,13 @@ def test_destroy_stops_when_a_stored_alert_cannot_be_deleted(fake_aws):  # noqa:
     with pytest.raises(RuntimeError, match="^alert not deleted: ClientError AccessDeniedException$"):
         destroy(st)
     assert "alert" in st and fake_aws.left() == before and fake_aws.control.count("list_agent_runtimes") == 0
+
+
+def test_destroy_stops_when_a_found_alert_cannot_be_deleted(fake_aws):  # noqa: F811
+    fake_aws.control.add("agenttelemetry_code_agent")
+    omni.create_alert({}, 20000, omni=fake_aws.omni)                # made, and then the state file was lost
+    fake_aws.omni.delete_alert = _refuse
+    before = fake_aws.left()
+    with pytest.raises(RuntimeError, match="^alert not deleted: ClientError AccessDeniedException$"):
+        destroy({})
+    assert fake_aws.left() == before and fake_aws.control.count("list_agent_runtimes") == 0
