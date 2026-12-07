@@ -8,14 +8,16 @@ from pathlib import Path
 import boto3
 
 PREFIX = "agenttelemetry"
-REGION = os.environ.get("DEMO_REGION", "us-west-2")
-MODEL_ID = os.environ.get("DEMO_MODEL_ID", "us.anthropic.claude-sonnet-5-5")
+REGION = os.environ.get("DEMO_REGION") or "us-west-2"  # empty counts as unset
+MODEL_ID = os.environ.get("DEMO_MODEL_ID") or "us.anthropic.claude-sonnet-5-5"
 ENVIRONMENT = "demo"
 AGENTS = ("code_agent", "doc_agent")  # deploy order
 REPO = Path(__file__).resolve().parent.parent
 BUCKET_PREFIX = "agenttelemetry-code-"
 ALERT_NAME = "agenttelemetry-code-agent-input-tokens"
-ALERT_INPUT_TOKENS = 20000  # confirmed or changed in Task 10
+# Kept at 20,000 after the measurement: the design document allows any value between twice the after median
+# and half the before median of the code agent's input tokens.
+ALERT_INPUT_TOKENS = 20000
 
 _account_id: str | None = None
 
