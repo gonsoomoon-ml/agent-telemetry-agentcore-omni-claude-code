@@ -41,12 +41,12 @@ Total tokens differ by a factor of 94.5. Before the fix, the code agent reads fi
 
 ![Architecture of the demo](demo_video/assets/architecture-en.png)
 
-1. A user sends a design question to the document agent.
-2. The document agent calls the code agent.
+1. A user (an engineer) sends a design question to the document agent, which looks up the standard document.
+2. The document agent calls the code agent, which reads the in-house code files and returns where the answer is implemented.
 3. Both agents call the model (Claude Sonnet 5.5) on Amazon Bedrock.
-4. Both Runtimes send their spans to CloudWatch (built-in instrumentation). In the CloudWatch console, GenAI Observability shows the tokens and cost per agent; CloudWatch Omni traces, compares and alerts.
-5. Claude Code, with the Omni skills of the aws-core plugin, queries the spans in Omni.
-6. Claude Code deploys the fix to the code agent.
+4. Both Runtimes send their spans to CloudWatch (built-in instrumentation). There, two screens serve the operator: GenAI Observability in the CloudWatch console, where the operator notices which agent uses the most tokens and cost, and CloudWatch Omni, where the operator traces, compares and sets alerts.
+5. The developer asks Claude Code, with the Omni skills of the aws-core plugin, for the cause. Claude Code queries the spans in Omni and creates the alert.
+6. Claude Code fixes the code agent and deploys the fix.
 
 ## Prerequisites
 
@@ -115,7 +115,7 @@ These resources are created in `us-west-2`. Their names are set in `telemetry_de
 | CloudWatch log group (created by the Runtime when it writes logs) | starts with `/aws/bedrock-agentcore/runtimes/agenttelemetry_code_agent-` or `/aws/bedrock-agentcore/runtimes/agenttelemetry_doc_agent-` | one per Runtime |
 | CloudWatch Omni alert (created by `alert.py create`) | `agenttelemetry-code-agent-input-tokens` | 1 |
 
-`destroy` deletes all of them. Only the document agent's role can invoke the code agent's Runtime.
+`destroy` deletes all of them. Of the two execution roles, only the document agent's role is allowed to invoke the code agent's Runtime.
 
 ## Follow along with Claude Code
 

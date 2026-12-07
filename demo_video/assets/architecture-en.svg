@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1152 648" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
   <title id="architecture-title">The agent telemetry demo</title>
-  <desc id="architecture-desc">A user's question passes the Document agent and the Code agent on AgentCore Runtime and Amazon Bedrock, their spans reach Amazon CloudWatch, and Claude Code finds the cause with CloudWatch Omni and fixes the Code agent</desc>
+  <desc id="architecture-desc">A user's question passes the document agent and the code agent on AgentCore Runtime and Amazon Bedrock, their spans reach Amazon CloudWatch, and Claude Code finds the cause with CloudWatch Omni and fixes the code agent</desc>
   <defs>
     <style>
 /* finalize:fonts */

@@ -123,7 +123,7 @@ uv run python scripts/destroy.py                           # 데모가 만든 �
 | CloudWatch 로그 그룹(Runtime이 로그를 쓰면서 만듦) | `/aws/bedrock-agentcore/runtimes/agenttelemetry_code_agent-`, `/aws/bedrock-agentcore/runtimes/agenttelemetry_doc_agent-`로 시작 | Runtime마다 |
 | CloudWatch Omni 경보(`alert.py create`가 만듦) | `agenttelemetry-code-agent-input-tokens` | 1 |
 
-모두 `destroy`가 지웁니다. 문서 에이전트의 역할만 코드 에이전트의 Runtime을 호출할 수 있습니다.
+모두 `destroy`가 지웁니다. 두 실행 역할 가운데 문서 에이전트의 역할만 코드 에이전트의 Runtime을 호출할 권한을 받습니다.
 
 ## Claude Code로 따라 하기
 

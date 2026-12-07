@@ -60,8 +60,8 @@ def draw(lang: str, slug: str, focus: set[str] | None = None, heading: tuple[str
     c = Canvas(W, H, slug, t("에이전트 텔레메트리 데모의 구성", "The agent telemetry demo"),
                t("엔지니어의 질문이 AgentCore Runtime의 두 에이전트와 Amazon Bedrock을 지나고, 스팬이 Amazon CloudWatch에 "
                  "쌓이며, Claude Code가 CloudWatch Omni로 원인을 찾아 코드 에이전트를 고칩니다",
-                 "A user's question passes the Document agent and the Code agent on AgentCore Runtime and Amazon Bedrock, "
-                 "their spans reach Amazon CloudWatch, and Claude Code finds the cause with CloudWatch Omni and fixes the Code agent"),
+                 "A user's question passes the document agent and the code agent on AgentCore Runtime and Amazon Bedrock, "
+                 "their spans reach Amazon CloudWatch, and Claude Code finds the cause with CloudWatch Omni and fixes the code agent"),
                lang, target="video")
     c.flow("ask", t("질문 처리", "Answer a question"), "blue")
     c.flow("spans", t("텔레메트리 전송", "Send telemetry"), "green")
@@ -128,8 +128,8 @@ def build(lang: str) -> list[tuple[str, Canvas]]:
     figures = _video_build().FIGURES
     out = [("architecture", draw(lang, "architecture"))]
     for n in range(1, 6):
-        texts = figures[f"fig-ch{n}"].get(lang)
-        if texts is None:                                 # the chapter pictures are the Korean video's only
+        if lang != "ko" and lang not in figures[f"fig-ch{n}"]:      # the chapter pictures are the Korean video's only
             continue
+        texts = figures[f"fig-ch{n}"][lang]               # a missing Korean entry still fails loudly
         out.append((f"chapter-{n}", draw(lang, f"chapter-{n}", FOCUS[n], (texts["kicker"], texts["title"]))))
     return out

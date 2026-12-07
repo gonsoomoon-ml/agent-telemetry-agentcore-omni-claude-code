@@ -47,7 +47,7 @@ def test_english_readme_keeps_korean_to_the_language_row_and_the_local_question(
     korean = [l for l in EN.read_text().splitlines() if re.search("[가-힣]", l)]
     assert len(korean) == 2
     assert korean[0].startswith("[한국어](README.md) | English")      # the row grows when addresses are set
-    assert korean[1].startswith("uv run python scripts/run_local.py code ")      # the demo's Korean question, as verified
+    assert "scripts/run_local.py" in korean[1] and korean[1] in KO.read_text()      # the demo's Korean question, as verified
 
 
 def test_both_readmes_say_the_measured_medians():
@@ -82,7 +82,8 @@ def test_ignore_file_covers_the_work_folders():
 def test_the_english_figure_is_there():
     assert png_size(REPO / "demo_video/assets/architecture-en.png") == (1920, 1080)
     svg = (REPO / "demo_video/assets/architecture-en.svg").read_text()
-    assert all(w in svg for w in ("Document agent", "Code agent", "Query spans", "Deploy fix")) and not re.search("[가-힣]", svg)
+    labels = ("Document", "agent", "Code agent", "Query spans", "Deploy fix")      # Document agent is drawn on two lines
+    assert all(f">{w}</text>" in svg for w in labels) and not re.search("[가-힣]", svg)
 
 
 def test_license_and_links_file():
