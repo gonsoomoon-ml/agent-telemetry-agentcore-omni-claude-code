@@ -1,0 +1,45 @@
+/* Synthetic sample code, invented for this demo. */
+/*
+ * mac/drop_counter.c - Counts transport blocks that were given up.
+ * The counts feed the per-user error rate.
+ */
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+
+#include "mac/cell_context.h"
+
+typedef struct {
+    uint32_t accepted;
+    uint32_t rejected;
+    uint32_t last_outcome;
+} drop_stats_t;
+
+static drop_stats_t g_drop_stats;
+
+static bool drop_is_valid(uint16_t rnti, uint8_t harq_id, uint32_t outcome)
+{
+    if (rnti == 0u || rnti > 0xFFF0u) {
+        return false;
+    }
+    if (harq_id >= 16u) {
+        return false;
+    }
+    return outcome <= 1u;
+}
+
+uint32_t drop_rejected_count(void)
+{
+    return g_drop_stats.rejected;
+}
+
+int drop_counter_note(uint16_t rnti, uint8_t harq_id, uint32_t outcome)
+{
+    if (!drop_is_valid(rnti, harq_id, outcome)) {
+        g_drop_stats.rejected++;
+        return -1;
+    }
+    g_drop_stats.accepted++;
+    g_drop_stats.last_outcome = outcome;
+    return cell_context_get(rnti, harq_id, outcome);
+}

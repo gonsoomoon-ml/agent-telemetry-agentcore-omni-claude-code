@@ -1,0 +1,54 @@
+/* Synthetic sample code, invented for this demo. */
+/*
+ * oam/param_loader.c - Loads the HARQ parameter set of a configuration profile.
+ * Profile 0 uses the built-in defaults; other profiles start from them.
+ */
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+
+#include "config/harq_params.h"
+
+#define LOADER_PROFILES 4u
+
+typedef struct {
+    bool          loaded;
+    uint32_t      loads;
+    harq_params_t params;
+} loader_profile_t;
+
+static loader_profile_t g_profiles[LOADER_PROFILES];
+
+/* Read by the HARQ timers of the MAC layer. */
+uint32_t g_harq_rtx_timer_slots;
+
+static loader_profile_t *loader_profile_get(uint32_t profile)
+{
+    if (profile >= LOADER_PROFILES) {
+        return NULL;
+    }
+    return &g_profiles[profile];
+}
+
+uint32_t param_loader_load_count(uint32_t profile)
+{
+    loader_profile_t *p = loader_profile_get(profile);
+    return (p == NULL) ? 0u : p->loads;
+}
+
+int param_loader_load(uint16_t rnti, uint8_t harq_id, uint32_t profile)
+{
+    loader_profile_t *p = loader_profile_get(profile);
+    if (p == NULL || rnti == 0u) {
+        return -1;
+    }
+    if (!p->loaded) {
+        memset(&p->params, 0, sizeof(p->params));
+        harq_params_init_default(&p->params);
+        p->loaded = true;
+    }
+    g_harq_rtx_timer_slots = harq_params_clamp_timer(p->params.rtx_timer_slots);
+    p->loads++;
+    (void)harq_id;
+    return 0;
+}
