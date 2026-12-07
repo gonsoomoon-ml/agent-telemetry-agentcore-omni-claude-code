@@ -159,7 +159,7 @@ SPEC = {
             piece("10-run", 619.0, 638.28, ko=[
                 beat("shot:slow_row", "설계 질문 하나만 49.3초가 걸리고 코드 도구를 37번 부릅니다",
                      box="shot:slow_row", what=["설계 질문의 결과 줄"],
-                     say="마지막 줄을 봅니다. 답은 맞게 왔지만, 코드 에이전트의 토큰이 다른 질문보다 훨씬 많습니다.")]),
+                     say="마지막 줄을 봅니다. 답은 왔지만, 코드 에이전트의 토큰이 다른 질문보다 훨씬 많습니다.")]),
         ],
         # 2. 알아챔: the console's GenAI Observability
         "20-console": [
@@ -237,10 +237,10 @@ SPEC = {
             # fix_asked (97): Claude Code shows its change once the diff has filled the screen
             piece("50-claude", 146.6, 159.9, WAIT, ko=[
                 beat("fix_asked", "고쳐 달라고 하자 read_file을 search_code 검색 도구로 바꿉니다", offset=50.0,
-                     say="이어서 고쳐 달라고 했습니다. 바뀐 내용이 화면에 나옵니다.")]),
+                     say="화면 아래쪽에서 빨간 줄이 지운 도구, 초록 줄이 새로 넣은 도구입니다.")]),
             # tests_passed (159.95), tests_line (159.98)
             piece("50-claude", 159.9, 163.5, ko=[
-                beat("shot:tests_line", "바꾼 코드로 테스트 185개가 모두 통과합니다",
+                beat("shot:tests_line", "바꾼 코드로 테스트 185개가 통과하고 실패는 없습니다",
                      box="shot:tests_line", box_delay=0.3, what=["테스트 결과 줄"],
                      say="리포의 테스트를 직접 돌렸고, 결과 줄에 실패가 없습니다.")]),
             # deploy_started (164.02): the code agent alone is deployed again
@@ -251,12 +251,12 @@ SPEC = {
             piece("50-claude", 411.0, 419.6, ko=[
                 beat("shot:ready_line", "코드 에이전트의 새 버전 8이 READY가 됩니다",
                      box="shot:ready_line", box_delay=0.3, what=["READY 줄"],
-                     say="이제 같은 질문을 고친 코드가 받습니다.")]),
+                     say="READY 줄을 봅니다. 고친 코드가 이제 질문을 받습니다.")]),
             # fix_done (427.37), fix_answer (427.41)
             piece("50-claude", 427.3, 436.5, ko=[
                 beat("fix_done", "Claude Code가 바꾼 파일과 테스트, 배포 결과를 정리해 알려 줍니다",
                      say="답이 변경, 검증, 배포로 나뉘어 있습니다."),
-                beat("shot:fix_answer", "파일을 37번 읽던 반복이 키워드 검색 한 번으로 줄어듭니다", offset=4.0,
+                beat("shot:fix_answer", "Claude Code는 37번의 파일 읽기가 검색 한 번으로 줄어든다고 설명합니다", offset=4.0,
                      box=[20, 456, 1430, 32], box_delay=0.3, what=["바꾼 도구를 설명한 줄"],
                      say="도구를 설명한 줄을 봅니다. 키워드로 모든 파일을 한꺼번에 찾는 도구가 들어갔습니다.")]),
         ],
@@ -292,18 +292,18 @@ SPEC = {
             # alert_asked (13.15)
             piece("72-claude-alert", 12.0, 17.0, ko=[
                 beat("alert_asked", "Claude Code에게 코드 에이전트의 입력 토큰 경보를 만들게 합니다",
-                     say="같은 대화를 이어서 경보를 만들어 달라고 합니다.")]),
+                     say="프롬프트에 기준값 이만 토큰을 적었습니다.")]),
             piece("72-claude-alert", 17.0, 33.2, WAIT),
             # alert_done (33.3), alert_answer (33.34)
             piece("72-claude-alert", 33.2, 42.3, ko=[
                 beat("shot:alert_answer", "실행 한 번의 입력 토큰이 20,000을 넘으면 경보가 CRITICAL이 됩니다",
                      box=[40, 696, 1200, 32], box_delay=0.3, what=["경보의 조건을 말한 줄"],
-                     say="리포의 경보 스크립트로 Omni 경보를 만들었습니다. 알림 채널은 없고, 조건을 넘으면 상태가 바뀝니다.")]),
+                     say="조건을 말한 줄을 봅니다. 알림 채널은 없고, 조건을 넘으면 경보의 상태가 바뀝니다.")]),
             # status_typed (50.05), status_shown and status_row (50.66)
             piece("72-claude-alert", 48.5, 59.76, ko=[
                 beat("shot:status_row", "alert.py status로 경보의 지금 상태가 OK인 것을 봅니다",
                      box=[2, 28, 480, 28], box_delay=0.3, what=["경보의 상태 줄"],
-                     say="화면 맨 위 줄을 봅니다.")]),
+                     say="명령 바로 아래 줄 끝의 OK를 봅니다.")]),
         ],
     },
     # a card: kicker, title, rows (sentences; "accent" = the index of the accented row); "say" is its narration
@@ -375,7 +375,7 @@ READINGS: dict[str, dict[str, str]] = {"ko": {
     "Omni": "옴니",
     "READY": "레디",
     "Runtime": "런타임",
-    "Sonnet": "소네트",
+    "Sonnet": "소넷",
     "Timeline": "타임라인",
     "Tokens": "토큰스",
     "read_file": "리드 파일",
