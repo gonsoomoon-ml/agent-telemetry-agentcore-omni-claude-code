@@ -105,8 +105,10 @@ export async function needNothingPrivate(page) {
   if (!words.length) throw new Error('no private word: write them to demo_video/out/session/private-words.txt (mode 600)');
   const kinds = await page.evaluate(words => {
     const text = document.body.innerText.toLowerCase();
+    // trace and span IDs (hex, 16 or more, a letter a-f among them) left out of the 12-digit rule, as in check_texts.sh
+    const bare = document.body.innerText.replace(/(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])[0-9a-f]{16,}(?![0-9A-Za-z])/g, ' ');
     const found = [];
-    if (/(?<![0-9])[0-9]{12}(?![0-9])/.test(text)) found.push('a 12-digit number');
+    if (/(?<![0-9])[0-9]{12}(?![0-9])/.test(bare)) found.push('a 12-digit number');
     if (/(?<![0-9])[0-9]{4}-[0-9]{4}-[0-9]{4}(?![0-9])/.test(text)) found.push('an account number NNNN-NNNN-NNNN');
     if (words.some(w => text.includes(w.toLowerCase()))) found.push('a private word');
     return found;

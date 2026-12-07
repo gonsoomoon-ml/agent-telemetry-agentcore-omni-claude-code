@@ -8,7 +8,8 @@
 # omni need the saved sign-in session demo_video/out/session/state.json, for the console written less than 50 minutes
 # ago, and at least one private word (the names lib/private.mjs hides: DEMO_PRIVATE_WORDS, comma-separated, or the
 # file DEMO_PRIVATE_WORDS_FILE, default demo_video/out/session/private-words.txt, mode 600, one word a line), so that
-# the text check can tell when the hiding failed. The recorder opens the first surface the storyboard names.
+# the text check can tell when the hiding failed; the words file also holds the account number (a line of 12 digits,
+# and its NNNN-NNNN-NNNN form). The recorder opens the first surface the storyboard names.
 # The take goes to demo_video/out/raw/<take>.webm with its camlog (<take>.camlog.json) and the text of the screen at
 # each shot and of every screen a Claude Code session showed (<take>.texts.txt); a take recorded before is moved to
 # demo_video/out/raw/old/ first. Then this prints the shots, the notes and any shot whose selector matched nothing,
@@ -61,6 +62,9 @@ for s in "${surfaces[@]}"; do
         echo "the surface '$s' is not filmed with no private word: write the names the console's top bar and Omni's" \
              "space selector show, one a line, to demo_video/out/session/private-words.txt (mode 600)"; exit 1
       fi
+      grep -qxE '[0-9]{12}' "$words_file" 2>/dev/null || {
+        echo "the surface '$s' is not filmed: the private words file has no line with the account number (12 digits);" \
+             "add it, and its NNNN-NNNN-NNNN form, to demo_video/out/session/private-words.txt (mode 600)"; exit 1; }
       [ -f "$session" ] || {
         echo "the surface '$s' needs the saved sign-in session (demo_video/out/session/state.json): $again"; exit 1; }
       if [ "$s" = console ] && [ -z "$(find "$session" -mmin -50)" ]; then

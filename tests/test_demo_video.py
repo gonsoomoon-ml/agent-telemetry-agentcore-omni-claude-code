@@ -302,6 +302,29 @@ def test_record_sh_does_not_film_the_console_or_omni_without_a_private_word(tmp_
         assert r.returncode == 1 and "private-words.txt" in r.stdout and "no private word" in r.stdout, take
 
 
+def test_a_trace_id_with_12_digits_in_a_row_passes_but_the_digits_alone_fail(tmp_path):
+    trace = "6b16b" + "123456789012" + "be4055ce9a94311"              # 32 hex, exactly 12 digits between letters
+    assert len(trace) == 32
+    assert run_check(tmp_path, f"ok line\ntrace {trace} OK\n").returncode == 0
+    r = run_check(tmp_path, "ok line\naccount 123456789012\n")
+    assert (r.returncode, r.stdout) == (1, "2: 12-digit number\n")
+
+
+def test_the_account_number_as_a_private_word_is_found_inside_a_hex_token(tmp_path):
+    r = run_check(tmp_path, "ok line\ntrace 6b16b123456789012be4055ce9a94311\n", words="123456789012")
+    assert (r.returncode, r.stdout) == (1, "2: private word\n")
+
+
+def test_record_sh_does_not_film_the_console_without_the_account_number_in_the_words_file(tmp_path):
+    plugin = tmp_path / "plugin"; plugin.mkdir(); (plugin / "record_demo.mjs").write_text("")
+    (tmp_path / "pw" / "node_modules" / "playwright").mkdir(parents=True)
+    words = tmp_path / "private-words.txt"; words.write_text("demo-recorder\n")
+    env = {**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin), "PLAYWRIGHT_ROOT": str(tmp_path / "pw"),
+           "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(words)}
+    r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=30)
+    assert r.returncode == 1 and "account number (12 digits)" in r.stdout and "demo-recorder" not in r.stdout
+
+
 def test_console_login_writes_a_600_file_and_prints_no_token(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(console_login, "role_credentials", lambda role: {"AccessKeyId": "id", "SecretAccessKey": "s",
                         "SessionToken": "t", "Expiration": "2026-12-08T00:00:00Z"})
