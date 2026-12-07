@@ -33,3 +33,14 @@ def test_ask_failure_does_not_leak_the_arn(monkeypatch):
     monkeypatch.setenv("CODE_AGENT_ARN", ARN)
     ask = doc_tools.make_ask_code_agent("s" * 40, {}, client=FakeRuntime(error=RuntimeError(f"throttled on {ARN}")))
     assert ask("where?") == "ERROR: the code agent call failed (RuntimeError)"
+
+
+def test_two_code_agent_calls_add_up(monkeypatch):
+    monkeypatch.setenv("CODE_AGENT_ARN", ARN)
+    usage = {"inputTokens": 7, "outputTokens": 2, "totalTokens": 9}
+    fake, seen = FakeRuntime(body={"answer": "a", "tool_calls": 2, "usage": usage}), {}
+    ask = doc_tools.make_ask_code_agent("s" * 40, seen, client=fake)
+    ask("first?")
+    ask("second?")
+    assert len(fake.calls) == 2
+    assert seen["code_agent"] == {"tool_calls": 4, "usage": {"inputTokens": 14, "outputTokens": 4, "totalTokens": 18}}

@@ -85,7 +85,7 @@ def test_run_sql_stops_the_session_on_an_error(monkeypatch, fake):
     assert fake.calls[-1] == ("stop_session", {"sessionId": "sess-abcdefghij"})
 
 
-FULL = {"total_tokens": 17196, "tool_calls": 11}
+FULL = {"total_tokens": 17196, "tool_calls": 11, "code_input_tokens": 12019}
 
 
 def test_wait_with_expect_skips_a_stable_but_short_trace(monkeypatch):
@@ -102,5 +102,75 @@ def test_wait_with_expect_gives_up_when_the_trace_never_matches(monkeypatch):
     clock = [0.0]
     monkeypatch.setattr(omni.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(omni.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
-    expect = {"total_tokens": 17196, "tool_calls": 12}
+    expect = dict(FULL, tool_calls=12)
     assert omni.wait_for_trace("s-1", timeout=120, every=30, query=lambda sql: ROWS, expect=expect) is None
+
+
+CODE_SPAN = "invoke_agent code_agent"
+
+
+def test_summarize_adds_up_every_code_agent_span():
+    second = dict(next(r for r in ROWS if r["name"] == CODE_SPAN), in_tok="1000")
+    assert omni.summarize(ROWS + [second])["code_input_tokens"] == 13019
+
+
+def test_wait_with_expect_waits_for_the_code_agent_span(monkeypatch):
+    monkeypatch.setattr(omni.time, "sleep", lambda seconds: None)
+    no_code_span = [dict(r, name="execute_event_loop_cycle", in_tok=None, out_tok=None) if r["name"] == CODE_SPAN else r
+                    for r in ROWS]  # same 37 spans and totals, but invoke_agent code_agent not arrived yet
+    assert omni.summarize(no_code_span)["total_tokens"] == 17196 and omni.summarize(no_code_span)["code_input_tokens"] == 0
+    answers = iter([no_code_span, no_code_span, no_code_span, ROWS])
+    assert omni.wait_for_trace("s-1", query=lambda sql: next(answers), expect=FULL)["code_input_tokens"] == 12019
+
+
+class StuckOmni(FakeOmni):
+    def get_telemetry_query_results(self, **kw):
+        self.calls.append(("get", kw))
+        return {"status": "Running"}
+
+
+def test_run_sql_gives_up_on_a_stuck_query(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(omni.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(omni.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    fake = StuckOmni([])
+    with pytest.raises(RuntimeError):
+        omni.run_sql("SELECT 1", omni=fake)
+    assert omni.QUERY_TIMEOUT_SECONDS == 120 and clock[0] <= 121
+    assert fake.calls[-1] == ("stop_session", {"sessionId": "sess-abcdefghij"})
+
+
+def _throttled():
+    from botocore.exceptions import ClientError
+    return ClientError({"Error": {"Code": "ThrottlingException", "Message": "secret detail 123456789012"}}, "GetTelemetryQueryResults")
+
+
+@pytest.mark.parametrize("error", [RuntimeError("Omni query ended with status Failed"), _throttled()])
+def test_wait_survives_a_failed_poll(monkeypatch, capsys, error):
+    monkeypatch.setattr(omni.time, "sleep", lambda seconds: None)
+    answers = iter([error, ROWS, ROWS])
+
+    def query(sql):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    assert omni.wait_for_trace("s-1", query=query)["spans"] == 37
+    out = capsys.readouterr().out
+    assert type(error).__name__ in out and "secret detail" not in out and "status Failed" not in out
+    assert ("ThrottlingException" in out) == (type(error).__name__ == "ClientError")
+
+
+def test_wait_gives_up_when_every_poll_fails(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(omni.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(omni.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+
+    def query(sql):
+        raise _throttled()
+    assert omni.wait_for_trace("s-1", timeout=120, every=30, query=query) is None
+
+
+def test_wait_does_not_hide_a_bad_session_id():
+    with pytest.raises(ValueError):
+        omni.wait_for_trace("x' OR '1'='1", query=lambda sql: ROWS)

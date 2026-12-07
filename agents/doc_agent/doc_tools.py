@@ -43,6 +43,18 @@ def runtime_client():
         "bedrock-agentcore", config=Config(read_timeout=600, retries={"max_attempts": 1}))
 
 
+def _add_code_agent_call(seen: dict, tool_calls, usage) -> None:
+    """Add one code agent call to seen["code_agent"]: tool calls and every usage counter summed over the run."""
+    previous = seen.get("code_agent")
+    if previous is None:
+        seen["code_agent"] = {"tool_calls": tool_calls, "usage": usage}
+        return
+    total = dict(previous["usage"] or {})
+    for key, value in (usage or {}).items():
+        total[key] = total.get(key, 0) + value
+    seen["code_agent"] = {"tool_calls": (previous["tool_calls"] or 0) + (tool_calls or 0), "usage": total}
+
+
 def make_ask_code_agent(session_id: str, seen: dict, client=None):
     def ask_code_agent(question: str) -> str:
         """Ask the code agent where the in-house code implements something.
@@ -56,7 +68,7 @@ def make_ask_code_agent(session_id: str, seen: dict, client=None):
                 agentRuntimeArn=os.environ["CODE_AGENT_ARN"], runtimeSessionId=session_id,
                 payload=json.dumps({"prompt": question}).encode())
             body = json.loads(response["response"].read())
-            seen["code_agent"] = {"tool_calls": body.get("tool_calls"), "usage": body.get("usage")}
+            _add_code_agent_call(seen, body.get("tool_calls"), body.get("usage"))
             return body["answer"]
         except Exception as e:
             return f"ERROR: the code agent call failed ({type(e).__name__})"

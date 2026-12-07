@@ -13,10 +13,13 @@ def median(values: list[float]) -> float:
 
 
 def expected(record: dict) -> dict:
-    """What a complete trace must show, from a call record: both agents' tokens and tool calls added up."""
-    agents = [record["doc"]] + ([record["code"]] if record.get("code") else [])
+    """What a complete trace must show, from a call record: both agents' tokens and tool calls added up,
+    and the code agent's input tokens."""
+    code = record.get("code")
+    agents = [record["doc"]] + ([code] if code else [])
     return {"total_tokens": sum(a["usage"]["totalTokens"] for a in agents),
-            "tool_calls": sum(a["tool_calls"] for a in agents)}
+            "tool_calls": sum(a["tool_calls"] for a in agents),
+            "code_input_tokens": code["usage"]["inputTokens"] if code else 0}
 
 
 def summarize_runs(runs: list[dict]) -> dict:

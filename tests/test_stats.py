@@ -21,7 +21,14 @@ def test_no_median_from_a_partial_set():
 
 
 def test_expected_adds_both_agents():
-    record = {"doc": {"tool_calls": 2, "usage": {"totalTokens": 3070}},
-              "code": {"tool_calls": 22, "usage": {"totalTokens": 168037}}}
-    assert stats.expected(record) == {"total_tokens": 171107, "tool_calls": 24}
-    assert stats.expected(dict(record, code=None)) == {"total_tokens": 3070, "tool_calls": 2}
+    record = {"doc": {"tool_calls": 2, "usage": {"inputTokens": 2227, "totalTokens": 3070}},
+              "code": {"tool_calls": 22, "usage": {"inputTokens": 166200, "totalTokens": 168037}}}
+    assert stats.expected(record) == {"total_tokens": 171107, "tool_calls": 24, "code_input_tokens": 166200}
+    assert stats.expected(dict(record, code=None)) == {"total_tokens": 3070, "tool_calls": 2, "code_input_tokens": 0}
+
+
+def test_expected_has_the_code_agent_input_tokens():
+    record = {"doc": {"tool_calls": 2, "usage": {"inputTokens": 2227, "totalTokens": 3070}},
+              "code": {"tool_calls": 22, "usage": {"inputTokens": 166200, "totalTokens": 168037}}}
+    assert stats.expected(record)["code_input_tokens"] == 166200
+    assert stats.expected(dict(record, code=None))["code_input_tokens"] == 0

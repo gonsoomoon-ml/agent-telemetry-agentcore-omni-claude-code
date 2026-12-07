@@ -18,7 +18,7 @@ def fake_invoke():
         return {"question": "slow", "session": session, "seconds": 30.0,
                 "answer": "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/x",
                 "doc": {"tool_calls": 2, "usage": {"totalTokens": 10}},
-                "code": {"tool_calls": 3, "usage": {"totalTokens": code_tokens}}}
+                "code": {"tool_calls": 3, "usage": {"inputTokens": code_tokens - 1, "totalTokens": code_tokens}}}
     return invoke
 
 
@@ -31,7 +31,8 @@ def test_run_writes_a_masked_file(tmp_path, monkeypatch):
         waits.append((session, expect))
         return dict(TRACE)
     assert measure.measure("check", 2, {}, invoke=fake_invoke(), wait=wait, pause=pauses.append)
-    assert waits == [("s-1", {"total_tokens": 110, "tool_calls": 5}), ("s-2", {"total_tokens": 210, "tool_calls": 5})]
+    assert waits == [("s-1", {"total_tokens": 110, "tool_calls": 5, "code_input_tokens": 99}),
+                     ("s-2", {"total_tokens": 210, "tool_calls": 5, "code_input_tokens": 199})]
     text = (tmp_path / "check.json").read_text()
     assert "123456789012" not in text and "<ACCOUNT>" in text
     data = json.loads(text)
@@ -46,4 +47,5 @@ def test_run_writes_nothing_when_a_trace_is_missing(tmp_path, monkeypatch, capsy
     missing = [line for line in capsys.readouterr().out.splitlines() if line.startswith("no trace")]
     assert list(tmp_path.iterdir()) == [] and len(missing) == 1
     assert "s-2" in missing[0] and "'total_tokens': 210" in missing[0] and "'tool_calls': 5" in missing[0]
+    assert "'code_input_tokens': 199" in missing[0]
     assert "s-1" not in missing[0]

@@ -2,9 +2,14 @@
 import re
 import time
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from telemetry_demo import config
+from telemetry_demo.masking import say
 
 _DONE = ("Complete", "Failed", "Cancelled")
+QUERY_TIMEOUT_SECONDS = 120
+_MATCHED = ("total_tokens", "tool_calls", "code_input_tokens")
 
 
 def omni_client():
@@ -17,10 +22,13 @@ def run_sql(sql: str, omni=None) -> list[dict]:
     session_id = client.start_telemetry_query_session(sessionName=config.PREFIX)["sessionId"]
     try:
         query_id = client.start_telemetry_query(sessionId=session_id, queryString=sql)["queryId"]
+        deadline = time.monotonic() + QUERY_TIMEOUT_SECONDS
         while True:
             response = client.get_telemetry_query_results(queryId=query_id)
             if response["status"] in _DONE:
                 break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Omni query still {response['status']} after {QUERY_TIMEOUT_SECONDS} s")
             time.sleep(1)
         if response["status"] != "Complete":
             raise RuntimeError(f"Omni query ended with status {response['status']}")
@@ -66,7 +74,7 @@ def summarize(rows: list[dict]) -> dict | None:
     model_calls = [r for r in rows if r.get("kind") == "CLIENT" and str(r.get("name") or "").startswith("chat ")]
     input_tokens = sum(_int(r.get("in_tok")) for r in model_calls)
     output_tokens = sum(_int(r.get("out_tok")) for r in model_calls)
-    code_agent = next((r for r in rows if r.get("name") == "invoke_agent code_agent"), None)
+    code_agent_spans = [r for r in rows if r.get("name") == "invoke_agent code_agent"]
     return {"trace_id": root.get("traceId"),
             "trace_seconds": float(root["ms"]) / 1000,
             "total_tokens": input_tokens + output_tokens,
@@ -75,28 +83,42 @@ def summarize(rows: list[dict]) -> dict | None:
             "llm_calls": len(model_calls),
             "tool_calls": sum(1 for r in rows if str(r.get("name") or "").startswith("execute_tool ")),
             "spans": len(rows),
-            "code_input_tokens": _int(code_agent.get("in_tok")) if code_agent else 0}
+            "code_input_tokens": sum(_int(r.get("in_tok")) for r in code_agent_spans)}
 
 
 def _matches(summary: dict, expect: dict | None) -> bool:
-    return expect is None or all(summary[key] == expect[key] for key in ("total_tokens", "tool_calls"))
+    return expect is None or all(summary[key] == expect[key] for key in _MATCHED)
+
+
+def _poll(query, sql: str) -> list[dict] | None:
+    """One query; a failed one is reported by its kind only (no message text) and gives None."""
+    try:
+        return query(sql)
+    except ClientError as error:
+        say(f"Omni poll failed: ClientError {error.response.get('Error', {}).get('Code', '?')}; trying again")
+    except (RuntimeError, BotoCoreError) as error:
+        say(f"Omni poll failed: {type(error).__name__}; trying again")
+    return None
 
 
 def wait_for_trace(session_id: str, timeout: int = 900, every: int = 30, query=run_sql,
                    expect: dict | None = None) -> dict | None:
     """Query every `every` seconds until the root span is there and the span count stopped growing.
 
-    With `expect` ({"total_tokens", "tool_calls"} from the call record) a stable trace whose two values
-    differ is taken as not fully arrived, and polling goes on until `timeout`.
+    With `expect` ({"total_tokens", "tool_calls", "code_input_tokens"} from the call record) a stable trace
+    in which any of the three differs is taken as not fully arrived, and polling goes on until `timeout`.
+    A failed poll is reported and tried again at the next turn.
     """
     sql = session_spans_sql(session_id)
     deadline = time.monotonic() + timeout
     previous_spans = None
     while True:
-        summary = summarize(query(sql))
-        if summary is not None and summary["spans"] == previous_spans and _matches(summary, expect):
-            return summary
-        previous_spans = summary["spans"] if summary else None
+        rows = _poll(query, sql)
+        if rows is not None:
+            summary = summarize(rows)
+            if summary is not None and summary["spans"] == previous_spans and _matches(summary, expect):
+                return summary
+            previous_spans = summary["spans"] if summary else None
         if time.monotonic() + every > deadline:
             return None
         time.sleep(every)
