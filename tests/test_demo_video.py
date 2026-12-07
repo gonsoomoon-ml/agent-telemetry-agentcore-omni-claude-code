@@ -580,15 +580,102 @@ def test_operator_settings_hold_the_rehearsed_tools_and_the_brief_s_values():
     s = json.loads((OPERATOR / "settings.json").read_text())
     assert s["env"] == {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1",
                         "ANTHROPIC_MODEL": "us.anthropic.claude-sonnet-5-5", "DISABLE_AUTOUPDATER": "1",
-                        "DISABLE_TELEMETRY": "1"}
+                        "DISABLE_TELEMETRY": "1",
+                        # the answers stay in the terminal's scrollback, where a take scrolls back to a table
+                        "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"}
     assert s["permissions"]["allow"] == [
         "Skill", "mcp__plugin_aws-core_aws-mcp", "Read(~/.claude/plugins/**)", "Edit(./agents/**)", "Edit(./tests/**)",
         "Bash(uv run pytest:*)", "Bash(uv run python scripts/deploy.py:*)", "Bash(uv run python scripts/invoke.py:*)",
-        "Bash(git diff)", "Bash(git diff --stat)", "Bash(git status)", "Bash(git status --short)"]
+        "Bash(git diff)", "Bash(git diff --stat)", "Bash(git status)", "Bash(git status --short)",
+        "Bash(uv run python scripts/alert.py:*)"]                 # the rehearsal's prompt 3 stopped without it
     assert s["permissions"]["defaultMode"] == "default"          # asks for what is not allowed; not the automatic mode
     assert set(s["permissions"]["deny"]) == {
-        "Bash(aws:*)", "Bash(uv run python scripts/destroy.py:*)", "Read(//**/.aws/**)", "Edit(./.demo-state.json)",
-        "Edit(./telemetry_demo/**)", "Edit(./scripts/**)", "Edit(./CLAUDE.md)", "Edit(~/.claude/**)"}
+        "Bash(aws:*)", "Bash(uv run python scripts/destroy.py:*)", "Read(//**/.aws/**)", "Read(//**/.ssh/**)",
+        "Edit(./.demo-state.json)", "Edit(./telemetry_demo/**)", "Edit(./scripts/**)", "Edit(./CLAUDE.md)",
+        "Edit(~/.claude/**)"}
+
+
+def _may_approve(tmp_path, commands: list[str]) -> list[bool]:
+    """lib/claude.mjs's mayApprove for each command, through node (a stand-in term.mjs: nothing is started)."""
+    plugin = tmp_path / "plugin"; plugin.mkdir(exist_ok=True)
+    (plugin / "term.mjs").write_text("export const screenText = async () => '';\n")
+    script = ("const { mayApprove } = await import(process.argv[1]);"
+              "console.log(JSON.stringify(JSON.parse(process.argv[2]).map(mayApprove)));")
+    r = subprocess.run(["node", "--input-type=module", "-e", script, (SCENES / "lib" / "claude.mjs").as_uri(),
+                        json.dumps(commands)], capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin)})
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_may_approve_only_reading_commands_and_the_repo_s_scripts(tmp_path):
+    # the three shapes the rehearsal's -p refused, and the scripts the prompts run
+    yes = ["cd agents/code_agent; grep -n read_file code_tools.py | head -20; cat agent.py",
+           "REQUIRE_FIX=1 uv run pytest tests/test_code_tools.py -q | grep -E 'passed|failed'",
+           "grep -n COALESCE scripts/alert.py; uv run python scripts/alert.py status",
+           "git ls-files && sed -n 1,40p agents/code_agent/code_tools.py",
+           "uv run python scripts/deploy.py --only code_agent", "uv run python scripts/invoke.py --id slow",
+           "ls tests || wc -l tests/test_code_tools.py", "diff -u a.py b.py", "git log --oneline -3",
+           # a plain assignment names a file for the reading commands after it (seen in a dry run of prompt 1)
+           'sed -n 18,100p telemetry_demo/omni.py; F=/x/tool-results/b.txt; grep -n "Span\\|durationNano" $F | head -30',
+           # a separator line and a search for the plugin's files (seen in dry runs of prompt 1)
+           "sed -n 20,80p $F; echo ----; sed -n 1,60p scripts/measure.py",
+           "find ~/.claude/plugins/cache -name sql-logs-traces.md | head -1",
+           # stderr dropped or merged: no file written (seen in takes of 50-claude)
+           "cd agents/code_agent/sample_repo; ls demo 2>/dev/null; ls ../../../demo; grep -rn -i rtx_timer . | head -60",
+           "REQUIRE_FIX=1 uv run pytest -q 2>&1 | tail -5"]
+    # the brief's five, and more of the same kind: writing, removing, the AWS CLI, sudo, substitution, destroy
+    no = ["cat x > y", "grep a; rm -r b", "uv run python scripts/destroy.py", "aws s3 ls", "echo $(cat f)",
+          "cat `ls`", "sudo cat /etc/shadow", "diff <(cat a) b", "cd x && python3 -c 'print(1)'",
+          "uv run python scripts/deploy.py; uv run python scripts/destroy.py", "sed -i s/a/b/ f", "git push",
+          "grep a f | aws s3 cp - s3://b/k", "uv run pytest -q < input", "catx f", "",
+          "F=x python3 run.py", "F=$HOME/x; cat $F; PATH=/tmp", "F=a b",
+          "find . -name '*.py' -delete", "find . -exec cat {} +", "find . -fprint list", "echo x > f",
+          "cat a 2>/dev/nullx", "cat a 2> /tmp/x", "cat a 2>/tmp/x", "cat a 1>/dev/null", "cat a 2>&1>f"]
+    assert _may_approve(tmp_path, yes) == [True] * len(yes)
+    assert _may_approve(tmp_path, no) == [False] * len(no)
+
+
+# A shell dialog as Claude Code 2.1 draws it in the operator's terminal: a command on one row, and one wrapped over
+# rows with a border on their left (and a reason under it)
+ONE_ROW = [" REQUIRE_FIX=1 uv run pytest tests/test_code_tools.py -q | tail -3"]
+WRAPPED = [" │ REQUIRE_FIX=1 uv run pytest tests/test_code_",
+           " │ tools.py -q | tail -3", "╌" * 100, "", " │ Compound command contains cd with a relative file read"]
+
+
+def _dialog(command_rows):
+    rows = ["● Running the tests", "", "─" * 100, " Bash command", " Run the tests, show the last lines", "", "╌" * 100,
+            *command_rows]
+    if rows[-1] is not WRAPPED[-1]: rows.append("╌" * 100)
+    return rows + ["", " Do you want to proceed?", " ❯ 1. Yes",
+                   "   2. Yes, and don’t ask again for: REQUIRE_FIX=1 uv run pytest tests/test_code_tools.py -q",
+                   "   3. No", "", " Esc to cancel · Tab to amend"]
+
+
+@pytest.mark.parametrize("command_rows", [ONE_ROW, WRAPPED], ids=["one-row", "wrapped"])
+def test_a_shell_dialog_s_command_is_the_transcript_s_pending_command_that_it_shows(tmp_path, command_rows):
+    DIALOG = _dialog(command_rows)
+    plugin = tmp_path / "plugin"; plugin.mkdir()
+    (plugin / "term.mjs").write_text("export const screenText = async () => '';\n")
+    projects = tmp_path / "projects" / "copy"; projects.mkdir(parents=True)
+    asked = "REQUIRE_FIX=1 uv run pytest tests/test_code_tools.py -q | tail -3"
+    lines = [{"type": "assistant", "message": {"content": [
+                 {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "git status"}}]}},
+             {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": "ok"}]}},
+             {"type": "assistant", "message": {"content": [
+                 {"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": asked}}]}}]
+    (projects / "s.jsonl").write_text("\n".join(json.dumps(l) for l in lines) + "\n")
+    script = ("const c = await import(process.argv[1]); const r = JSON.parse(process.argv[2]);"
+              "const q = c.question(r); const shown = c.dialogCommand(r, q); const pending = c.pendingCommands(process.argv[3]);"
+              "console.log(JSON.stringify({ kind: q.kind, shown, pending, exact: c.askedCommand(shown, pending),"
+              "  other: c.askedCommand('git status', pending) }));")
+    r = subprocess.run(["node", "--input-type=module", "-e", script, (SCENES / "lib" / "claude.mjs").as_uri(),
+                        json.dumps(DIALOG), str(tmp_path / "projects")], capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin)})
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["kind"] == "shell" and got["pending"] == [asked]          # git status has its result: not pending
+    assert got["exact"] == asked and got["other"] is None
 
 
 def _fake_repo(tmp_path, with_fix: bool) -> Path:
@@ -944,3 +1031,31 @@ def test_a_failed_omni_query_prints_its_kind_only(monkeypatch, tmp_path, capsys)
         raise RuntimeError("AccessDenied for arn:aws:iam::123456789012:user/someone")
     code, out = _cli(monkeypatch, tmp_path, capsys, [], query=fails)
     assert code == 2 and out.strip() == "take_state: the state could not be read: RuntimeError"
+
+
+def test_may_write_only_the_files_the_settings_let_claude_code_edit(tmp_path):
+    """A file question ("Do you want to overwrite code_tools.py?") is answered Yes only for a file under the working
+    copy's agents/ or tests/ (settings.json's Edit allows), never elsewhere or through '..'."""
+    plugin = tmp_path / "plugin"; plugin.mkdir()
+    (plugin / "term.mjs").write_text("export const screenText = async () => '';\n")
+    copy = "/x/operator-pc/home/agent-telemetry-agentcore-omni-claude-code"
+    paths = [f"{copy}/agents/code_agent/code_tools.py", f"{copy}/tests/test_code_tools.py",
+             f"{copy}/scripts/deploy.py", f"{copy}/telemetry_demo/omni.py", f"{copy}/agents/../scripts/x.py",
+             f"{copy}/.demo-state.json", "/x/operator-pc/home/.claude/settings.json", f"{copy}/agents", "agents/a.py"]
+    script = ("const c = await import(process.argv[1]); const [copy, paths] = JSON.parse(process.argv[2]);"
+              "console.log(JSON.stringify(paths.map(p => c.mayWrite(p, copy))));")
+    r = subprocess.run(["node", "--input-type=module", "-e", script, (SCENES / "lib" / "claude.mjs").as_uri(),
+                        json.dumps([copy, paths])], capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin)})
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [True, True, False, False, False, False, False, False, False]
+    # the question names the file only: the one pending Write or Edit of that name is the file
+    pending = [{"name": "Write", "input": {"file_path": paths[0]}}, {"name": "Bash", "input": {"command": "ls"}}]
+    script = ("const c = await import(process.argv[1]); const p = JSON.parse(process.argv[2]);"
+              "console.log(JSON.stringify([c.askedFile('Do you want to overwrite code_tools.py?', p),"
+              " c.askedFile('Do you want to overwrite other.py?', p), c.askedFile('Do you want to proceed?', p)]));")
+    r = subprocess.run(["node", "--input-type=module", "-e", script, (SCENES / "lib" / "claude.mjs").as_uri(),
+                        json.dumps(pending)], capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin)})
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [paths[0], None, None]

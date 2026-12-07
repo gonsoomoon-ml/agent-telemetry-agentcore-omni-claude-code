@@ -22,11 +22,11 @@ export async function idle(page, prompt, timeoutMs = 60000) {
   return false;
 }
 
-/** Open the operator's terminal at 28 px and 100 columns, wait for its prompt, clear it, put the camera in.
- * `check`: a shell test run before the screen is cleared (before the first shot, so it is cut from every clip); the
- * take stops when it does not print `ready`. */
-export async function openShell(page, rec, t, { check } = {}) {
-  await term.openTerminal(page, TERMINAL, { fontSize: 28, cols: 100 });
+/** Open the operator's terminal at 28 px and 100 columns (or `fontSize` and `cols`), wait for its prompt, clear it,
+ * put the camera in. `check`: a shell test run before the screen is cleared (before the first shot, so it is cut from
+ * every clip); the take stops when it does not print `ready`. */
+export async function openShell(page, rec, t, { check, fontSize = 28, cols = 100 } = {}) {
+  await term.openTerminal(page, TERMINAL, { fontSize, cols });
   if (!(await idle(page, t.prompt, 20000))) throw new Error(`the terminal shows no '${t.prompt}' prompt`);
   if (check) {
     await term.run(page, `if ${check}; then echo ready; else echo not-ready; fi`);

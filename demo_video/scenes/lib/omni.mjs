@@ -57,3 +57,15 @@ export async function deploymentRangeMinutes(withinMinutes = 60) {
   if (!runs.length) throw new Error(`no slow run before the fix in the last ${withinMinutes} minutes`);
   return rangeMinutes(runs[runs.length - 1]);   // newest first: the last is the oldest
 }
+
+/** The union of the rectangles of `elements` (element handles' selectors, marked data-demo=`name`-<i>) in the
+ * camera's page coordinates, cut at `bottom`; null when none is drawn. For shots that hold several parts of a view. */
+export const unionRect = (page, name, selectors, { bottom = 1080 } = {}) =>
+  page.evaluate(([name, selectors, bottom]) => {
+    const found = selectors.flatMap(s => [...document.querySelectorAll(s)]).filter(e => e.getBoundingClientRect().height > 0);
+    const rects = found.map((e, i) => { e.setAttribute('data-demo', `${name}-${i}`); return window.__cam.rect(`[data-demo="${name}-${i}"]`); }).filter(Boolean);
+    if (!rects.length) return null;
+    const x = Math.min(...rects.map(r => r.x)), y = Math.min(...rects.map(r => r.y));
+    const x2 = Math.max(...rects.map(r => r.x + r.w)), y2 = Math.min(bottom, Math.max(...rects.map(r => r.y + r.h)));
+    return { x, y, w: x2 - x, h: y2 - y };
+  }, [name, selectors, bottom]);
