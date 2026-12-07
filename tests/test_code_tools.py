@@ -73,3 +73,17 @@ def test_working_copy_keeps_what_the_agent_imports():  # code_agent.py reads TOO
     mod = load(WORKING)
     assert len(mod.TOOLS) >= 1 and isinstance(mod.SYSTEM_PROMPT, str) and mod.SYSTEM_PROMPT.strip()
     assert callable(getattr(mod, "read_file", None)) or callable(getattr(mod, "search_code", None))
+
+
+@pytest.mark.parametrize("path", with_search())
+def test_most_relevant_lines_come_first(path):
+    lines = load(path).search_code(keywords=["harq", "rtx", "timer", "expiry"]).splitlines()[:10]
+    for file, symbol in sample_repo.EXPECTED_POINTS:
+        assert any(l.startswith(f"{file}:") and symbol in l for l in lines), (file, symbol)
+
+
+def test_prompts_do_not_hold_an_answer_identifier():
+    import code_agent  # agents/code_agent is on the pythonpath
+    for prompt in (code_agent.ROLE_PROMPT, load(BEFORE).SYSTEM_PROMPT, load(WORKING).SYSTEM_PROMPT) + (
+            (load(FIX).SYSTEM_PROMPT,) if FIX.exists() else ()):
+        assert "rtx_timer" not in prompt
