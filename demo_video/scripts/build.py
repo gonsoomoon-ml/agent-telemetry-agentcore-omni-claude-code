@@ -238,10 +238,10 @@ SPEC = {
             piece("50-claude", 146.6, 159.9, WAIT, ko=[
                 beat("fix_asked", "고쳐 달라고 하자 read_file을 search_code 검색 도구로 바꿉니다", offset=50.0,
                      say="화면 아래쪽에서 빨간 줄이 지운 도구, 초록 줄이 새로 넣은 도구입니다.")]),
-            # tests_passed (159.95), tests_line (159.98)
+            # tests_passed (159.95), tests_line (159.98); the screen scrolls at 161.45, so the box ends before it
             piece("50-claude", 159.9, 163.5, ko=[
                 beat("shot:tests_line", "바꾼 코드로 테스트 185개가 통과하고 실패는 없습니다",
-                     box="shot:tests_line", box_delay=0.3, what=["테스트 결과 줄"],
+                     box="shot:tests_line", box_delay=0.3, box_dur=0.84, what=["테스트 결과 줄"],
                      say="리포의 테스트를 직접 돌렸고, 결과 줄에 실패가 없습니다.")]),
             # deploy_started (164.02): the code agent alone is deployed again
             piece("50-claude", 163.6, 240.0, WAIT, ko=[
@@ -257,7 +257,7 @@ SPEC = {
                 beat("fix_done", "Claude Code가 바꾼 파일과 테스트, 배포 결과를 정리해 알려 줍니다",
                      say="답이 변경, 검증, 배포로 나뉘어 있습니다."),
                 beat("shot:fix_answer", "Claude Code는 37번의 파일 읽기가 검색 한 번으로 줄어든다고 설명합니다", offset=4.0,
-                     box=[20, 456, 1430, 32], box_delay=0.3, what=["바꾼 도구를 설명한 줄"],
+                     box=[20, 453, 1430, 39], box_delay=0.3, what=["바꾼 도구를 설명한 줄"],
                      say="도구를 설명한 줄을 봅니다. 키워드로 모든 파일을 한꺼번에 찾는 도구가 들어갔습니다.")]),
         ],
         # 5. 확인: the question again, Omni's Compare, the alert
@@ -278,11 +278,12 @@ SPEC = {
             piece("71-omni-compare", 26.3, 44.5, ko=[
                 beat("tap#3", "Agent traces에서 수정 전 실행 하나와 수정 후 실행을 고릅니다",
                      say="같은 설계 질문의 트레이스 두 개에 표시합니다.")]),
-            # compare (55.65), compare_numbers (61.72), compare_timelines (74.73)
+            # compare (55.65), compare_numbers (61.72), compare_timelines (74.73); the numbers' caption ends at 71.41,
+            # before the camera leaves the numbers (wide, 71.49) and scrolls to the timelines
             piece("71-omni-compare", 57.0, 87.92, ko=[
                 beat("shot:compare_numbers", "시간은 57.74초에서 15.43초로, 토큰은 99% 줄어듭니다",
                      box=[[588, 158, 80, 38], [1436, 158, 112, 38], [140, 390, 1040, 36], [126, 506, 1020, 38]],
-                     box_dur=6.4,
+                     box_dur=6.4, dur=7.75, ends_early=True,
                      what=["수정 전 실행의 시간", "수정 후 실행의 시간", "Tokens 줄", "Tool calls 줄"],
                      say="왼쪽이 수정 전, 오른쪽이 수정 후입니다. 도구 호출 수도 함께 줄었습니다."),
                 beat("shot:compare_timelines", "read_file 반복이 search_code 한 번으로 바뀝니다",
@@ -297,12 +298,12 @@ SPEC = {
             # alert_done (33.3), alert_answer (33.34)
             piece("72-claude-alert", 33.2, 42.3, ko=[
                 beat("shot:alert_answer", "실행 한 번의 입력 토큰이 20,000을 넘으면 경보가 CRITICAL이 됩니다",
-                     box=[40, 696, 1200, 32], box_delay=0.3, what=["경보의 조건을 말한 줄"],
+                     box=[40, 693, 1200, 40], box_delay=0.3, what=["경보의 조건을 말한 줄"],
                      say="조건을 말한 줄을 봅니다. 알림 채널은 없고, 조건을 넘으면 경보의 상태가 바뀝니다.")]),
             # status_typed (50.05), status_shown and status_row (50.66)
             piece("72-claude-alert", 48.5, 59.76, ko=[
                 beat("shot:status_row", "alert.py status로 경보의 지금 상태가 OK인 것을 봅니다",
-                     box=[2, 28, 480, 28], box_delay=0.3, what=["경보의 상태 줄"],
+                     box=[2, 23, 488, 35], box_delay=0.3, what=["경보의 상태 줄"],
                      say="명령 바로 아래 줄 끝의 OK를 봅니다.")]),
         ],
     },
