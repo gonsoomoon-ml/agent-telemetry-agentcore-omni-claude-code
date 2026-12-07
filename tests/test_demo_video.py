@@ -110,6 +110,7 @@ def test_a_chapter_over_its_caption_budget_stops_the_build(tmp_path, capsys):
     _refused(spec_with_one_caption("10-run", OK, n=6), tmp_path)
     assert "1. 실행" in capsys.readouterr().err
     spec = spec_with_one_caption("70-rerun", OK, n=4)
+    spec["clips"]["71-omni-compare"] = [build.piece("71-omni-compare", 0.0, 10.0)]
     spec["clips"]["72-claude-alert"] = [build.piece("72-claude-alert", 0.0, 10.0, ko=[build.beat("shot:wide", OK)] * 5)]
     _refused(spec, tmp_path)
     assert "5. 확인: 9 captions" in capsys.readouterr().err
@@ -181,14 +182,54 @@ def test_a_figure_text_follows_the_caption_rules():
     assert len(build.problems(spec, "ko", figures=figures)) == 1
 
 
+def _only(spec: dict, take: str) -> dict:
+    """`spec` with the clips of `take` alone, so the other takes' captions are not checked against no text."""
+    return {**spec, "clips": {take: spec["clips"][take]}}
+
+
 def test_a_number_the_take_did_not_show_stops_the_build():
-    spec = spec_with_one_caption("40-omni-trace", "코드 에이전트 호출이 47초 중 40초를 씁니다")
+    spec = _only(spec_with_one_caption("40-omni-trace", "코드 에이전트 호출이 47초 중 40초를 씁니다"), "40-omni-trace")
     assert build.number_problems(spec, "ko", {"40-omni-trace": "Duration 47.2 s ... 40.1 s"}) == []
     assert len(build.number_problems(spec, "ko", {"40-omni-trace": "Duration 26.5 s ... 15.4 s"})) == 1
     # a number with a thousands separator is one number; a take without its screen's text shows no number
-    spec = spec_with_one_caption("20-console", "코드 에이전트가 1,234 토큰을 씁니다")
+    spec = _only(spec_with_one_caption("20-console", "코드 에이전트가 1,234 토큰을 씁니다"), "20-console")
     assert build.number_problems(spec, "ko", {"20-console": "Tokens 1,234"}) == []
     assert len(build.number_problems(spec, "ko", {})) == 1
+
+
+def test_the_check_runs_the_number_check_on_the_takes_that_have_their_screen_text(tmp_path, capsys):
+    # one line per caption, naming every number its take's screen did not show; a take without the file is not checked
+    spec = copy.deepcopy(build.SPEC)
+    spec["clips"]["10-run"] = [build.piece("10-run", 0.0, 10.0, ko=[build.beat("shot:wide", "질문 9개 가운데 하나가 52.1초, 88번입니다")])]
+    spec["clips"]["70-rerun"] = [build.piece("70-rerun", 0.0, 10.0, ko=[build.beat("shot:wide", "다시 보낸 질문이 12초에 끝납니다")])]
+    (tmp_path / "out" / "raw").mkdir(parents=True)
+    (tmp_path / "out" / "raw" / "10-run.texts.txt").write_text("doc-1 seconds=7.2\nslow seconds=49.3 code_tool_calls=37\n")
+    with pytest.raises(SystemExit) as stop:
+        build.run(spec, lang="ko", out=tmp_path / "out", check_only=True)
+    assert stop.value.code == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len([line for line in err if "says" in line]) == 1
+    assert "says 9, 52, 88," in err[0] and "10-run" in err[0]
+    assert not (tmp_path / "out" / "scripts").exists()
+    (tmp_path / "out" / "raw" / "10-run.texts.txt").write_text("slow seconds=52.1 code_tool_calls=88 of 9\n")
+    build.run(spec, lang="ko", out=tmp_path / "out", check_only=True)
+
+
+def test_a_missing_narration_is_reported():
+    # every card, figure and caption that a reel uses and that has no "say" is named, one line each
+    spec, figures = copy.deepcopy(build.SPEC), copy.deepcopy(build.FIGURES)
+    spec["clips"]["10-run"] = [build.piece("10-run", 0.0, 10.0, ko=[build.beat("shot:wide", OK, say="질문을 보냅니다."),
+                                                                   build.beat("shot:wide#2", OK)])]
+    spec["cards"]["ko"]["card-closing"].pop("say", None)
+    figures["fig-ch2"]["ko"].pop("say", None)
+    found = [p for p in build.narration_problems(spec, "ko", figures=figures) if "no narration" in p]
+    assert any(p.startswith("10-run.1: ") and OK in p for p in found)
+    assert any(p.startswith("card-closing: ") for p in found)
+    assert any(p.startswith("fig-ch2: ") for p in found)
+    # a card, a figure or a take that no reel uses needs no narration
+    spec["reels"] = {"main": [n for n in spec["reels"]["main"] if n not in ("card-closing", "fig-ch2", "10-run")]}
+    assert [p for p in build.narration_problems(spec, "ko", figures=figures) if "no narration" in p
+            and p.split(":")[0] in ("10-run.1", "card-closing", "fig-ch2")] == []
 
 
 def test_the_check_writes_the_script_files_and_prints_the_reels_length(tmp_path):
@@ -198,6 +239,10 @@ def test_the_check_writes_the_script_files_and_prints_the_reels_length(tmp_path)
     assert "reels: main " in r.stdout
     assert (tmp_path / "out" / "reels" / "agent-telemetry-main-ko.json").exists()
     assert (tmp_path / "out" / "cards" / "ko" / "cards.json").exists()
+    # the voiced check reads the takes' camlogs: it runs where the takes are (out/ is git-ignored)
+    if not (build.OUT / "raw").is_dir():
+        pytest.skip("no recorded takes under demo_video/out/raw")
+    (tmp_path / "out" / "raw").symlink_to(build.OUT / "raw")
     r = subprocess.run([sys.executable, str(BUILD), "--voice", "--check", "--out", str(tmp_path / "out")],
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr

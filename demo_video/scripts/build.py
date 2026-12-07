@@ -133,18 +133,178 @@ def beat(at: str, text: str, **opts) -> dict:
 SPEC = {
     "clips": {
         # 1. 실행: the operator's terminal, deploy.py and invoke.py --all
-        "10-run": [],
+        "10-run": [
+            # deploy_typed (9.09): the command and the first lines
+            piece("10-run", 7.0, 13.0, ko=[
+                beat("deploy_typed", "deploy.py 하나로 두 에이전트를 AgentCore Runtime에 올립니다",
+                     say="명령 하나가 코드를 올리고 에이전트마다 Runtime을 만듭니다. 화면에 버킷과 역할이 차례로 생깁니다.")]),
+            # the deployment's first minute (package uploaded, the first Runtime created)
+            piece("10-run", 13.0, 78.0, WAIT),
+            # the end of the wait, then deploy_ready (500.21)
+            piece("10-run", 490.0, 500.0, WAIT),
+            piece("10-run", 500.0, 505.0, ko=[
+                beat("shot:deploy_ready", "두 Runtime이 모두 READY가 되어 질문을 받을 수 있습니다",
+                     say="서버를 따로 준비하지 않았습니다. 두 줄 모두 READY입니다.")]),
+            # invoke_typed (508.97)
+            piece("10-run", 505.2, 512.5, ko=[
+                beat("invoke_typed", "평소 질문 여덟 개와 문제의 설계 질문 하나를 보냅니다",
+                     say="표준 문서와 사내 코드를 함께 봐야 하는 질문은 마지막에 갑니다.")]),
+            # the eight usual questions answer one after the other
+            piece("10-run", 512.5, 577.0, WAIT, ko=[
+                beat("invoke_typed", "평소 질문은 몇 초 만에 답이 돌아옵니다", offset=14.0,
+                     say="줄마다 걸린 시간과 쓴 토큰이 찍힙니다.")]),
+            # the slow question runs
+            piece("10-run", 577.0, 612.0, WAIT),
+            # invoke_done (625.04), slow_row (629.14)
+            piece("10-run", 619.0, 638.28, ko=[
+                beat("shot:slow_row", "설계 질문 하나만 49.3초가 걸리고 코드 도구를 37번 부릅니다",
+                     box="shot:slow_row", what=["설계 질문의 결과 줄"],
+                     say="마지막 줄을 봅니다. 답은 맞게 왔지만, 코드 에이전트의 토큰이 다른 질문보다 훨씬 많습니다.")]),
+        ],
         # 2. 알아챔: the console's GenAI Observability
-        "20-console": [],
+        "20-console": [
+            # tap range_1h (12.54), agents (20.72), agents_table (25.78)
+            piece("20-console", 16.0, 32.6, ko=[
+                beat("shot:agents", "에이전트를 올리기만 했는데 두 에이전트의 기록이 콘솔에 모입니다",
+                     say="따로 설정하지 않았는데 지난 한 시간의 세션과 토큰, 비용이 보입니다."),
+                beat("shot:agents_table", "코드 에이전트가 토큰 784.3K, 비용 $1.756으로 가장 큽니다",
+                     box=[30, 703, 1870, 90], what=["코드 에이전트의 두 줄"],
+                     say="코드 에이전트 줄을 봅니다. 세션은 더 적은데 토큰과 비용은 훨씬 많습니다.")]),
+            # tap model_invocations (35.5): Model Invocations opens; tap models (49.8), the other models off,
+            # sonnet_only (56.74), models (64.18), tokens_graph (69.21)
+            piece("20-console", 34.5, 78.32, ko=[
+                beat("tap#2", "Bedrock이 직접 센 모델 호출 기록도 같은 콘솔에서 봅니다",
+                     say="Model Invocations 화면은 에이전트와 따로, 모델 쪽에서 센 숫자입니다."),
+                beat("tap#5", "Sonnet 5.5 모델만 골라 토큰 사용량 그래프를 봅니다",
+                     say="모델 목록에서 다른 모델을 빼고, 두 에이전트가 함께 쓰는 Sonnet 모델 하나만 남깁니다."),
+                beat("shot:tokens_graph", "에이전트를 실행한 시각에 입력 토큰 그래프가 가파르게 올라갑니다",
+                     say="그래프의 오른쪽 끝을 봅니다. 모델 쪽 기록도 같은 시각에 토큰이 크게 늘었습니다.")]),
+        ],
         # 3. 추적: CloudWatch Omni, the slow question and its trace
-        "30-omni-find": [],
-        "40-omni-trace": [],
+        "30-omni-find": [
+            # cost (25.1), cost_by_agent (30.16)
+            piece("30-omni-find", 24.0, 38.0, ko=[
+                beat("shot:cost", "Omni의 Agent cost가 비용을 에이전트별로 나눠 보여 줍니다",
+                     say="여기부터는 CloudWatch Omni입니다. 추정 비용이 흘러가는 길을 그림으로 봅니다."),
+                beat("shot:cost_by_agent", "비용의 97.3%가 코드 에이전트에서 나옵니다",
+                     say="굵은 띠는 코드 에이전트로 이어지고, 문서 에이전트 쪽 띠는 가늡니다.")]),
+            # traces (61.17), sorted (73.18), slowest_row (74.69)
+            piece("30-omni-find", 59.0, 83.8, ko=[
+                beat("shot:traces", "Agent traces는 질문 하나하나의 실행을 한 줄씩 보여 줍니다",
+                     say="줄마다 질문과 답, 토큰, 걸린 시간이 있습니다."),
+                beat("tap#5", "Tokens 열로 정렬해 토큰을 많이 쓴 실행을 위로 올립니다",
+                     say="Tokens 열의 머리를 눌러 큰 값부터 정렬합니다."),
+                beat("shot:slowest_row", "맨 윗줄은 설계 질문으로, 실행 한 번에 780,535 토큰을 씁니다",
+                     box=[10, 540, 1900, 76], what=["Tokens로 정렬한 목록의 맨 윗줄"],
+                     say="맨 윗줄의 Input 열을 봅니다. 앞에서 오래 걸린 바로 그 설계 질문입니다.")]),
+        ],
+        "40-omni-trace": [
+            # tap open_trace (28.27), detail (39.6), timeline (44.76), code_agent_bar (50.79)
+            piece("40-omni-trace", 16.5, 58.0, ko=[
+                beat("tap#3", "이 질문의 트레이스를 열어 한 번의 실행을 처음부터 따라갑니다",
+                     say="두 에이전트가 남긴 스팬이 한 트레이스로 이어져 있습니다."),
+                beat("shot:timeline", "겉으로는 문서 에이전트가 47.09초 내내 일한 것처럼 보입니다",
+                     say="Timeline 맨 위의 긴 막대들은 문서 에이전트의 것입니다."),
+                beat("shot:code_agent_bar", "그 가운데 40.95초는 코드 에이전트를 부르고 기다린 시간입니다",
+                     box=[1228, 378, 548, 110], what=["코드 에이전트를 부른 막대"],
+                     say="파란 막대를 봅니다. 코드 에이전트에게 묻고 기다린 시간이 실행의 대부분입니다.")]),
+            # read_rows (61.68), chips (69.05)
+            piece("40-omni-trace", 59.5, 78.16, ko=[
+                beat("shot:read_rows", "코드 에이전트는 read_file로 파일을 한 번에 하나씩 읽습니다",
+                     say="코드 에이전트 안에서는 모델 호출과 read_file이 번갈아 줄줄이 이어집니다."),
+                beat("shot:chips", "이 실행은 47.26초 동안 779,500 토큰을 씁니다",
+                     say="위쪽 칩에 이 실행의 시간과 토큰, 추정 비용이 모여 있습니다.")]),
+        ],
         # 4. 원인과 수정: Claude Code finds the cause, fixes the code and deploys again
-        "50-claude": [],
+        "50-claude": [
+            # cause_asked (12.42)
+            piece("50-claude", 11.0, 16.0, ko=[
+                beat("cause_asked", "Claude Code에게 가장 오래 걸린 트레이스와 그 원인을 묻습니다",
+                     say="스팬을 표로 정리해 달라는 말도 덧붙입니다. 콘솔 대신 운영자의 터미널에서 묻습니다.")]),
+            # Claude Code at work: it loads the Omni skills and queries Omni (up to the answer, which starts at 66)
+            piece("50-claude", 16.0, 64.0, WAIT, ko=[
+                beat("cause_asked", "Claude Code가 Omni skills로 Omni에 직접 쿼리를 보냅니다", offset=33.0,
+                     say="콘솔을 열지 않고 터미널에서 트레이스의 스팬을 가져옵니다.")]),
+            # cause_table (76.43): the table only, zoomed; the frame never shows the answer's last lines
+            piece("50-claude", 77.2, 85.0, ko=[
+                beat("shot:cause_table", "Claude Code가 스팬을 표로 정리해 시간이 어디로 갔는지 보여 줍니다",
+                     offset=0.8, pos="top",
+                     say="스팬마다 횟수와 시간, 토큰이 한 줄씩 있습니다."),
+                beat("shot:cause_table", "원인은 read_file로 파일을 한 개씩 37번 읽는 반복입니다", offset=4.0,
+                     pos="top", box=[60, 758, 1790, 162], box_delay=0.3,
+                     what=["chat 37번과 read_file 37번의 두 줄"],
+                     say="아래쪽 두 줄을 봅니다. 파일 하나를 읽을 때마다 모델을 한 번씩 불렀습니다.")]),
+            # fix_asked (97): Claude Code shows its change once the diff has filled the screen
+            piece("50-claude", 146.6, 159.9, WAIT, ko=[
+                beat("fix_asked", "고쳐 달라고 하자 read_file을 search_code 검색 도구로 바꿉니다", offset=50.0,
+                     say="이어서 고쳐 달라고 했습니다. 바뀐 내용이 화면에 나옵니다.")]),
+            # tests_passed (159.95), tests_line (159.98)
+            piece("50-claude", 159.9, 163.5, ko=[
+                beat("shot:tests_line", "바꾼 코드로 테스트 185개가 모두 통과합니다",
+                     box="shot:tests_line", box_delay=0.3, what=["테스트 결과 줄"],
+                     say="리포의 테스트를 직접 돌렸고, 결과 줄에 실패가 없습니다.")]),
+            # deploy_started (164.02): the code agent alone is deployed again
+            piece("50-claude", 163.6, 240.0, WAIT, ko=[
+                beat("deploy_started", "테스트가 통과하자 코드 에이전트만 다시 배포합니다",
+                     say="문서 에이전트는 그대로 둡니다.")]),
+            # deploy_ready (416.04), ready_line (416.09)
+            piece("50-claude", 411.0, 419.6, ko=[
+                beat("shot:ready_line", "코드 에이전트의 새 버전 8이 READY가 됩니다",
+                     box="shot:ready_line", box_delay=0.3, what=["READY 줄"],
+                     say="이제 같은 질문을 고친 코드가 받습니다.")]),
+            # fix_done (427.37), fix_answer (427.41)
+            piece("50-claude", 427.3, 436.5, ko=[
+                beat("fix_done", "Claude Code가 바꾼 파일과 테스트, 배포 결과를 정리해 알려 줍니다",
+                     say="답이 변경, 검증, 배포로 나뉘어 있습니다."),
+                beat("shot:fix_answer", "파일을 37번 읽던 반복이 키워드 검색 한 번으로 줄어듭니다", offset=4.0,
+                     box=[20, 456, 1430, 32], box_delay=0.3, what=["바꾼 도구를 설명한 줄"],
+                     say="도구를 설명한 줄을 봅니다. 키워드로 모든 파일을 한꺼번에 찾는 도구가 들어갔습니다.")]),
+        ],
         # 5. 확인: the question again, Omni's Compare, the alert
-        "70-rerun": [],
-        "71-omni-compare": [],
-        "72-claude-alert": [],
+        "70-rerun": [
+            # rerun_typed (9.06)
+            piece("70-rerun", 5.0, 12.0, ko=[
+                beat("rerun_typed", "고친 뒤 같은 설계 질문을 다시 보냅니다",
+                     say="이번에는 그 질문 하나만 보냅니다.")]),
+            piece("70-rerun", 12.0, 26.6, WAIT),
+            # rerun_done (26.85), rerun_row (26.86)
+            piece("70-rerun", 26.6, 35.96, ko=[
+                beat("shot:rerun_row", "이번에는 17.5초 만에 답하고 코드 도구는 1번만 부릅니다",
+                     box="shot:rerun_row", what=["다시 보낸 설계 질문의 결과 줄"],
+                     say="결과 줄을 봅니다. 코드 에이전트의 토큰이 처음 실행보다 훨씬 적습니다.")]),
+        ],
+        "71-omni-compare": [
+            # tick_before (27.5), tick_after (29.66), two_rows (32.84)
+            piece("71-omni-compare", 26.3, 44.5, ko=[
+                beat("tap#3", "Agent traces에서 수정 전 실행 하나와 수정 후 실행을 고릅니다",
+                     say="같은 설계 질문의 트레이스 두 개에 표시합니다.")]),
+            # compare (55.65), compare_numbers (61.72), compare_timelines (74.73)
+            piece("71-omni-compare", 57.0, 87.92, ko=[
+                beat("shot:compare_numbers", "시간은 57.74초에서 15.43초로, 토큰은 99% 줄어듭니다",
+                     box=[[588, 158, 80, 38], [1436, 158, 112, 38], [140, 390, 1040, 36], [126, 506, 1020, 38]],
+                     box_dur=6.4,
+                     what=["수정 전 실행의 시간", "수정 후 실행의 시간", "Tokens 줄", "Tool calls 줄"],
+                     say="왼쪽이 수정 전, 오른쪽이 수정 후입니다. 도구 호출 수도 함께 줄었습니다."),
+                beat("shot:compare_timelines", "read_file 반복이 search_code 한 번으로 바뀝니다",
+                     say="아래쪽 Timeline도 나란히 봅니다. 오른쪽은 검색 한 번 뒤에 바로 답을 만듭니다.")]),
+        ],
+        "72-claude-alert": [
+            # alert_asked (13.15)
+            piece("72-claude-alert", 12.0, 17.0, ko=[
+                beat("alert_asked", "Claude Code에게 코드 에이전트의 입력 토큰 경보를 만들게 합니다",
+                     say="같은 대화를 이어서 경보를 만들어 달라고 합니다.")]),
+            piece("72-claude-alert", 17.0, 33.2, WAIT),
+            # alert_done (33.3), alert_answer (33.34)
+            piece("72-claude-alert", 33.2, 42.3, ko=[
+                beat("shot:alert_answer", "실행 한 번의 입력 토큰이 20,000을 넘으면 경보가 CRITICAL이 됩니다",
+                     box=[40, 696, 1200, 32], box_delay=0.3, what=["경보의 조건을 말한 줄"],
+                     say="리포의 경보 스크립트로 Omni 경보를 만들었습니다. 알림 채널은 없고, 조건을 넘으면 상태가 바뀝니다.")]),
+            # status_typed (50.05), status_shown and status_row (50.66)
+            piece("72-claude-alert", 48.5, 59.76, ko=[
+                beat("shot:status_row", "alert.py status로 경보의 지금 상태가 OK인 것을 봅니다",
+                     box=[2, 28, 480, 28], box_delay=0.3, what=["경보의 상태 줄"],
+                     say="화면 맨 위 줄을 봅니다.")]),
+        ],
     },
     # a card: kicker, title, rows (sentences; "accent" = the index of the accented row); "say" is its narration
     "cards": {
@@ -154,7 +314,11 @@ SPEC = {
                            "say": "며칠이 몇 분이 됐습니다. 그런데 어떤 질문은 아직 느리고 비쌉니다. 그 몇 분 안을 들여다봅니다."},
             "card-closing": {"seconds": 8, "kicker": "정리", "title": "여러분의 에이전트 하나로 PoC를 시작합니다",
                              "rows": ["Runtime에 올리면 실행 기록이 남습니다", "Omni에서 느린 질문을 끝까지 따라갑니다",
-                                      "Claude Code가 원인을 찾고 고칩니다"]},
+                                      "Claude Code가 원인을 찾고 고칩니다"],
+                             # the medians of measurements/before.json and after.json (five runs each): 47.08 s and
+                             # 12.63 s, 780,422 and 8,261 tokens
+                             "say": "고치기 전과 후에 다섯 번씩 보낸 중앙값입니다. 시간은 사십칠 초에서 십이 점 육 초로, "
+                                    "토큰은 칠십팔만 개에서 팔천여 개로 줄었습니다. 여러분의 에이전트로 시작할 수 있습니다."},
         },
     },
 }
@@ -164,17 +328,24 @@ SPEC = {
 # dark, its kicker and title on top (the picture draws them from here).
 FIGURES = {
     "fig-intro": {"steps": ["architecture-f1", "architecture-f2", "architecture-f3"],
-                  "ko": {"say": ["질문이 두 에이전트를 지납니다.", "스팬이 CloudWatch에 쌓입니다.", "Claude Code가 묻고 고칩니다."]}},
+                  "ko": {"say": ["설계 질문은 문서 에이전트에서 코드 에이전트로 넘어가고, 두 에이전트는 Amazon Bedrock의 모델을 부릅니다.",
+                                 "그동안 남은 스팬은 Amazon CloudWatch로 보내져 쌓입니다.",
+                                 "Claude Code는 Omni skills로 그 스팬을 조회하고, 고친 코드를 다시 배포합니다."]}},
     "fig-ch1": {"image": "chapter-1-f2", "seconds": 3,
-                "ko": {"kicker": "1. 실행", "title": "에이전트를 올리기만 하면 실행 기록이 남습니다"}},
+                "ko": {"kicker": "1. 실행", "title": "에이전트를 올리기만 하면 실행 기록이 남습니다",
+                       "say": "먼저 두 에이전트를 올리고 질문을 보냅니다."}},
     "fig-ch2": {"image": "chapter-2-f2", "seconds": 3,
-                "ko": {"kicker": "2. 알아챔", "title": "어느 에이전트가 토큰을 많이 쓰는지 봅니다"}},
+                "ko": {"kicker": "2. 알아챔", "title": "어느 에이전트가 토큰을 많이 쓰는지 봅니다",
+                       "say": "다음은 콘솔에서 에이전트들의 상태를 봅니다."}},
     "fig-ch3": {"image": "chapter-3-f2", "seconds": 3,
-                "ko": {"kicker": "3. 추적", "title": "느린 질문 하나를 끝까지 따라갑니다"}},
+                "ko": {"kicker": "3. 추적", "title": "느린 질문 하나를 끝까지 따라갑니다",
+                       "say": "이제 Omni에서 비싼 질문을 찾아 그 안으로 들어갑니다."}},
     "fig-ch4": {"image": "chapter-4-f2", "seconds": 3,
-                "ko": {"kicker": "4. 원인과 수정", "title": "원인을 묻고 코드를 고칩니다"}},
+                "ko": {"kicker": "4. 원인과 수정", "title": "원인을 묻고 코드를 고칩니다",
+                       "say": "원인은 터미널의 Claude Code에게 묻고, 수정과 배포도 맡깁니다."}},
     "fig-ch5": {"image": "chapter-5-f2", "seconds": 3,
-                "ko": {"kicker": "5. 확인", "title": "전과 후를 숫자로 비교하고 경보를 겁니다"}},
+                "ko": {"kicker": "5. 확인", "title": "전과 후를 숫자로 비교하고 경보를 겁니다",
+                       "say": "고친 뒤에 정말 나아졌는지 숫자로 확인하고, 경보를 겁니다."}},
 }
 
 # a reel names takes, cards and figures
@@ -186,8 +357,29 @@ SPEC["reels"] = REELS
 # how a narration speaks an on-screen name or a number, per language: the plugin's voice step replaces each name by its
 # reading (the longest name first) before the text goes to the synthesizer, which then gets Hangul only
 READINGS: dict[str, dict[str, str]] = {"ko": {
-    "CloudWatch": "클라우드워치",
+    "Agent Observability": "에이전트 옵저버빌리티",
+    "AgentCore Runtime": "에이전트코어 런타임",
+    "Agent cost": "에이전트 코스트",
+    "Agent traces": "에이전트 트레이스",
+    "Amazon Bedrock": "아마존 베드록",
+    "Amazon CloudWatch": "아마존 클라우드워치",
     "Claude Code": "클로드 코드",
+    "CloudWatch Omni": "클라우드워치 옴니",
+    "CloudWatch": "클라우드워치",
+    "Compare": "컴페어",
+    "GenAI Observability": "젠에이아이 옵저버빌리티",
+    "Input": "인풋",
+    "Model Invocations": "모델 인보케이션스",
+    "OK": "오케이",
+    "Omni skills": "옴니 스킬스",
+    "Omni": "옴니",
+    "READY": "레디",
+    "Runtime": "런타임",
+    "Sonnet": "소네트",
+    "Timeline": "타임라인",
+    "Tokens": "토큰스",
+    "read_file": "리드 파일",
+    "search_code": "서치 코드",
 }}
 
 
@@ -454,24 +646,30 @@ def what_problems(b: dict) -> list[str]:
     return [f'{n} box(es) but {len(what)} phrase(s) in "what" (one per box)'] if len(what) != n else []
 
 
-def narration_problems(spec: dict, lang: str) -> list[str]:
-    """Every narration and box of the spec and of the figures against the rules of the voiced build, one line each,
-    naming the card, the figure or the caption (its piece as the silent build names it, and its text). The intro's
-    steps carry one narration a step."""
-    found, used = [], used_names(spec)
+def narration_problems(spec: dict, lang: str, figures: dict | None = None) -> list[str]:
+    """Every narration and box of the spec and of the figures (FIGURES unless given) against the rules of the voiced
+    build, one line each, naming the card, the figure or the caption (its piece as the silent build names it, and its
+    text). The intro's steps carry one narration a step. A card, a figure or a caption that a reel uses and that has no
+    narration is named too, one line each."""
+    figures = FIGURES if figures is None else figures
+    found, used, missing = [], used_names(spec), 'has no narration ("say")'
     for name, card in spec["cards"].get(lang, {}).items():
         if "say" in card:
             found += [f"{name}: {p}" for p in say_problems(card["say"], lang)]
             if name not in used:
                 found.append(f"{name}: a narration on a card that no reel uses")
-    for name, figure in FIGURES.items():
+        elif name in used:
+            found.append(f"{name}: the card {missing}")
+    for name, figure in figures.items():
         say = figure.get(lang, {}).get("say")
         if say is None:
+            if name in used:
+                found.append(f"{name}: the figure {missing}")
             continue
         if "steps" in figure and not (isinstance(say, list) and len(say) == len(figure["steps"])):
             found.append(f"{name}: \"say\" must be a list of {len(figure['steps'])} narrations, one a step")
             continue
-        for _, line in figure_lines(name, lang):
+        for _, line in figure_lines(name, lang, figures):
             found += [f"{name}: {p}" for p in say_problems(line, lang)]
         if name not in used:
             found.append(f"{name}: a narration on a figure that no reel uses")
@@ -484,6 +682,8 @@ def narration_problems(spec: dict, lang: str) -> list[str]:
                     found += [f"{who}: {p}" for p in say_problems(b["say"], lang)]
                     if take not in used:
                         found.append(f"{who}: a narration on a piece that no reel uses")
+                elif take in used:
+                    found.append(f"{who}: the caption {missing}")
     return found
 
 
@@ -831,10 +1031,22 @@ def voiced_manifest(spec: dict, reel: str, lang: str, at: dict[str, float]) -> d
 
 # ---------------------------------------------------------------------------------------------------------- run
 
+def shown_number_problems(spec: dict, lang: str, out: Path) -> list[str]:
+    """number_problems for the takes the reels use whose screen text is under out/raw/ (<take>.texts.txt); a take
+    without that file is not checked here (the full build checks every take)."""
+    used = used_names(spec) & set(spec["clips"])
+    texts = _screen_texts(spec, used, out)
+    shown = [t for t in spec["clips"] if t in used and all(p["raw"] in texts for p in spec["clips"][t])]
+    return number_problems({**spec, "clips": {t: spec["clips"][t] for t in shown}}, lang, texts)
+
+
 def run(spec: dict, lang: str = "ko", out: Path = OUT, check_only: bool = False) -> None:
     found = problems(spec, lang)
     if found:
         _stop(found, "text(s) break the rules; nothing was written")
+    found = shown_number_problems(spec, lang, out)
+    if found:
+        _stop(found, "caption(s) say what their takes did not show; nothing was written")
     for take, pieces in spec["clips"].items():
         for name, part in zip(piece_names(take, pieces), pieces):
             write(out / "scripts" / lang / f"{name}.json", clip_script(part, lang))
@@ -888,8 +1100,8 @@ def run_voice(spec: dict, lang: str = "ko", out: Path = OUT, check_only: bool = 
     used = used_names(spec) & set(spec["clips"])
     _need_raws(spec, used, out)
     found = window_problems(spec, lang, out / "raw", used)
-    if plugin:
-        found += number_problems(spec, lang, _screen_texts(spec, used, out))
+    found += number_problems(spec, lang, _screen_texts(spec, used, out)) if plugin else \
+        shown_number_problems(spec, lang, out)
     if found:
         _stop(found, "caption(s) do not sit in their pieces or say what their takes did not show; nothing was written")
     logs = {r: json.loads((out / "raw" / f"{r}.camlog.json").read_text())["log"]
