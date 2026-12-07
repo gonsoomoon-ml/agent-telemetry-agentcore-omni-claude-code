@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'out', 'session', 'state.json');
+// the output folder: DEMO_VIDEO_OUT when set (record.sh sets it), else demo_video/out
+export const OUT = process.env.DEMO_VIDEO_OUT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'out');
+export const STATE = path.join(OUT, 'session', 'state.json');
 const AGAIN = 'run console_login.py and omni_session.mjs';
 const ENDED = `the session has ended: ${AGAIN}`;
 

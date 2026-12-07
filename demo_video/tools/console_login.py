@@ -21,7 +21,7 @@ import boto3
 ROLE = os.environ.get("DEMO_RECORDER_ROLE", "omni-demo-recorder")
 REGION = "us-west-2"
 SECONDS = 3600
-FOLDER = Path(__file__).resolve().parents[1] / "out" / "session"
+FOLDER = Path(os.environ.get("DEMO_VIDEO_OUT") or Path(__file__).resolve().parents[1] / "out") / "session"
 LINK = "console-login.txt"
 FEDERATION = "https://signin.aws.amazon.com/federation"
 DESTINATION = f"https://{REGION}.console.aws.amazon.com/cloudwatch/home?region={REGION}"

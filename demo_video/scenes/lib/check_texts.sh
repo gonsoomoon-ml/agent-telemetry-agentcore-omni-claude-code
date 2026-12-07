@@ -10,13 +10,13 @@
 # skipped through its 24-hex part). The account number itself is a private word, in both of its forms, so it is
 # found inside such a token too; every other rule runs on the whole line.
 # The private words come from DEMO_PRIVATE_WORDS (comma-separated) and the file DEMO_PRIVATE_WORDS_FILE (default
-# demo_video/out/session/private-words.txt, git-ignored, one word a line); a word matches whatever its case.
+# demo_video/out/session/private-words.txt, or under DEMO_VIDEO_OUT when set; git-ignored, one word a line); a word matches whatever its case.
 # Prints one line for each line found, "<line number>: <kinds>", never the text found, and exits 1; else one line and
 # exit 0.
 set -euo pipefail
 [ $# -eq 1 ] && [ -f "$1" ] || { echo "usage: demo_video/scenes/lib/check_texts.sh <take>.texts.txt"; exit 2; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-words_file="${DEMO_PRIVATE_WORDS_FILE:-$here/../../out/session/private-words.txt}"
+words_file="${DEMO_PRIVATE_WORDS_FILE:-${DEMO_VIDEO_OUT:-$here/../../out}/session/private-words.txt}"
 [ -f "$words_file" ] || words_file=/dev/null
 # the words reach perl through the environment and a file, not its command line (where ps would show them)
 found="$(perl -CSD -e '

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const folder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'out', 'session');
+const folder = path.join(process.env.DEMO_VIDEO_OUT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'out'), 'session');
 const linkFile = path.join(folder, 'console-login.txt');
 const stateFile = path.join(folder, 'state.json');
 const AGAIN = 'run demo_video/tools/console_login.py first';

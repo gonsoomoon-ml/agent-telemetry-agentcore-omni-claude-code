@@ -11,8 +11,7 @@
 // and NNNN-NNNN-NNNN: a hit stops the take before its first shot, naming only the kind.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { restore, needSignedIn, omniOrigin } from './session.mjs';
+import { restore, needSignedIn, omniOrigin, OUT } from './session.mjs';
 
 export const CONSOLE = { agents: '#/gen-ai-observability/agent-core/agents', models: '#/gen-ai-observability/model-invocation' };
 const CONSOLE_HOME = 'https://us-west-2.console.aws.amazon.com/cloudwatch/home?region=us-west-2';
@@ -29,7 +28,7 @@ const hidden = selectors => selectors.map(s => `${s}, ${s} *`).join(', ') + ' { 
 const CSS = { console: hidden([TOP_BAR]), omni: hidden([SPACE]) };
 const STYLE_ID = '__demo-private';
 const WORDS_FILE = process.env.DEMO_PRIVATE_WORDS_FILE
-  || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'out', 'session', 'private-words.txt');
+  || path.join(OUT, 'session', 'private-words.txt');
 
 const styled = new WeakSet();   // the pages that load the style into every document already
 

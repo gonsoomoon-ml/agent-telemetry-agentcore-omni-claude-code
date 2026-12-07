@@ -16,6 +16,8 @@
 # and looks for an account number, an e-mail address, an access key ID or a private word in the texts
 # (lib/check_texts.sh, which prints only the line numbers and kinds). Exit 0 when
 # the storyboard ended well, nothing was missing and nothing was found; else 1.
+# Everything it reads and writes under demo_video/out/ (raw/, session/) is under DEMO_VIDEO_OUT when that is set
+# (the tests point it at a temporary folder); the messages name the default paths.
 # Needs DEMO_VIDEO_PLUGIN (the plugin's scripts folder) and PLAYWRIGHT_ROOT (a folder with node_modules/playwright).
 set -euo pipefail
 
@@ -46,9 +48,11 @@ plugin="${DEMO_VIDEO_PLUGIN:-}"
 line="$(grep -E "^export const surfaces = \[[^]]*\];$" "$here/$take/storyboard.mjs" || true)"
 read -r -a surfaces <<<"$(printf '%s' "$line" | sed -E "s/^[^[]*\[//; s/\].*$//; s/[',]/ /g")"
 [ ${#surfaces[@]} -gt 0 ] || { echo "$take/storyboard.mjs names no surface (export const surfaces = [...];)"; exit 2; }
-session="$repo/demo_video/out/session/state.json"
+out="${DEMO_VIDEO_OUT:-$repo/demo_video/out}"
+export DEMO_VIDEO_OUT="$out"   # the storyboard's session and words, and check_texts.sh, read the same folder
+session="$out/session/state.json"
 again="run demo_video/tools/console_login.py and demo_video/tools/omni_session.mjs again"
-words_file="${DEMO_PRIVATE_WORDS_FILE:-$repo/demo_video/out/session/private-words.txt}"
+words_file="${DEMO_PRIVATE_WORDS_FILE:-$out/session/private-words.txt}"
 declare -A url=([shell]=http://127.0.0.1:7681 [console]=https://us-west-2.console.aws.amazon.com)
 for s in "${surfaces[@]}"; do
   case "$s" in
@@ -78,7 +82,7 @@ for s in "${surfaces[@]}"; do
   esac
 done
 
-raw="$repo/demo_video/out/raw"
+raw="$out/raw"
 mkdir -p "$raw"
 if [ -e "$raw/$take.webm" ]; then
   mkdir -p "$raw/old"

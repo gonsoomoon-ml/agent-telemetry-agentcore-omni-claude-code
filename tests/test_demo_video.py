@@ -224,6 +224,25 @@ def test_the_demo_does_not_depend_on_the_video_folder():
 
 # ------------------------------------------------------------------------------------- the take recorder
 
+PRIVATE_ENV = ("DEMO_VIDEO_OUT", "DEMO_PRIVATE_WORDS", "DEMO_PRIVATE_WORDS_FILE", "DEMO_VIDEO_PLUGIN", "PLAYWRIGHT_ROOT")
+
+
+def isolated(tmp_path, **extra) -> dict:
+    """The environment for record.sh and check_texts.sh in a test: the output folder (raw/, session/, the words file)
+    under tmp_path, so that no test reads the real words file or session or moves a real take; nothing private from
+    the caller's shell."""
+    out = tmp_path / "out"
+    (out / "session").mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if k not in PRIVATE_ENV}
+    return {**env, "DEMO_VIDEO_OUT": str(out), **extra}
+
+
+def fake_tools(tmp_path) -> dict:
+    """A stand-in plugin folder (an empty record_demo.mjs) and Playwright root, for a run that must stop before them."""
+    plugin = tmp_path / "plugin"; plugin.mkdir(exist_ok=True); (plugin / "record_demo.mjs").write_text("")
+    (tmp_path / "pw" / "node_modules" / "playwright").mkdir(parents=True, exist_ok=True)
+    return {"DEMO_VIDEO_PLUGIN": str(plugin), "PLAYWRIGHT_ROOT": str(tmp_path / "pw")}
+
 def test_the_video_outputs_are_git_ignored():
     for path in ("demo_video/out/raw/10-run.webm", "demo_video/out/session/state.json"):
         assert subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO).returncode == 0, path
@@ -232,7 +251,7 @@ def test_the_video_outputs_are_git_ignored():
 def test_record_sh_refuses_bad_usage_an_unknown_take_or_a_missing_tool_before_recording(tmp_path):
     rec = SCENES / "record.sh"
     assert os.access(rec, os.X_OK)
-    env = {k: v for k, v in os.environ.items() if k not in ("DEMO_VIDEO_PLUGIN", "PLAYWRIGHT_ROOT")}
+    env = isolated(tmp_path)
     run = lambda *a, **e: subprocess.run([str(rec), *a], capture_output=True, text=True, env=env | e, timeout=30)
     usage = "usage: demo_video/scenes/record.sh <take> [max seconds] [--lang ko]\n"
     assert (run().returncode, run().stdout) == (2, usage)
@@ -245,7 +264,7 @@ def test_record_sh_refuses_bad_usage_an_unknown_take_or_a_missing_tool_before_re
 def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_only_the_line_and_the_kind(tmp_path):
     check = SCENES / "lib" / "check_texts.sh"
     texts = tmp_path / "take.texts.txt"
-    env = {**os.environ, "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(tmp_path / "none.txt")}
+    env = isolated(tmp_path)
     run = lambda: subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30, env=env)
     texts.write_text("== 1.0 shell\nids 123456789012,234567890123 here\n")
     r = run()
@@ -266,7 +285,7 @@ def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_on
 def run_check(tmp_path, text, words=""):
     f = tmp_path / "t.txt"; f.write_text(text)
     return subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(f)],
-                          env={**os.environ, "DEMO_PRIVATE_WORDS": words}, capture_output=True, text=True)
+                          env=isolated(tmp_path, DEMO_PRIVATE_WORDS=words), capture_output=True, text=True)
 
 
 @pytest.mark.parametrize("text", ["Account 123456789012", "space 1234-5678-9012", "mail a.b@example.com", "role demo-recorder"])
@@ -283,7 +302,7 @@ def test_private_words_can_come_from_a_file(tmp_path):
     words = tmp_path / "private-words.txt"; words.write_text("demo-recorder\n")
     texts = tmp_path / "t.txt"; texts.write_text("ok line\nrole demo-recorder\n")
     r = subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(texts)], capture_output=True, text=True,
-                       env={**os.environ, "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(words)})
+                       env=isolated(tmp_path, DEMO_PRIVATE_WORDS_FILE=str(words)))
     assert r.returncode == 1 and r.stdout.splitlines()[0].startswith("2: ") and "demo-recorder" not in r.stdout
 
 
@@ -293,10 +312,7 @@ def test_private_words_match_whatever_the_case(tmp_path):
 
 
 def test_record_sh_does_not_film_the_console_or_omni_without_a_private_word(tmp_path):
-    plugin = tmp_path / "plugin"; plugin.mkdir(); (plugin / "record_demo.mjs").write_text("")
-    (tmp_path / "pw" / "node_modules" / "playwright").mkdir(parents=True)
-    env = {**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin), "PLAYWRIGHT_ROOT": str(tmp_path / "pw"),
-           "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(tmp_path / "none.txt")}
+    env = isolated(tmp_path, **fake_tools(tmp_path))                 # no words file in the folder
     for take in ("00-probe-console", "01-probe-omni"):
         r = subprocess.run([str(SCENES / "record.sh"), take], capture_output=True, text=True, env=env, timeout=30)
         assert r.returncode == 1 and "private-words.txt" in r.stdout and "no private word" in r.stdout, take
@@ -316,13 +332,43 @@ def test_the_account_number_as_a_private_word_is_found_inside_a_hex_token(tmp_pa
 
 
 def test_record_sh_does_not_film_the_console_without_the_account_number_in_the_words_file(tmp_path):
-    plugin = tmp_path / "plugin"; plugin.mkdir(); (plugin / "record_demo.mjs").write_text("")
-    (tmp_path / "pw" / "node_modules" / "playwright").mkdir(parents=True)
-    words = tmp_path / "private-words.txt"; words.write_text("demo-recorder\n")
-    env = {**os.environ, "DEMO_VIDEO_PLUGIN": str(plugin), "PLAYWRIGHT_ROOT": str(tmp_path / "pw"),
-           "DEMO_PRIVATE_WORDS": "", "DEMO_PRIVATE_WORDS_FILE": str(words)}
+    env = isolated(tmp_path, **fake_tools(tmp_path))
+    (tmp_path / "out" / "session" / "private-words.txt").write_text("demo-recorder\n")
     r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=30)
     assert r.returncode == 1 and "account number (12 digits)" in r.stdout and "demo-recorder" not in r.stdout
+
+
+def _listing(folder: Path) -> list:
+    return sorted((str(f.relative_to(folder)), f.stat().st_size) for f in folder.rglob("*") if f.is_file()) if folder.exists() else []
+
+
+def test_record_sh_works_only_in_its_output_folder_and_never_on_the_real_takes(tmp_path):
+    real = _listing(VIDEO / "out" / "raw")
+    env = isolated(tmp_path, **fake_tools(tmp_path))
+    out = tmp_path / "out"
+    take = out / "raw" / "00-probe-console.webm"; take.parent.mkdir(parents=True); take.write_bytes(b"a take")
+    words = out / "session" / "private-words.txt"
+    words.write_text("demo-recorder\n")                               # no account number: refused
+    r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=30)
+    assert r.returncode == 1 and take.read_bytes() == b"a take" and not (out / "raw" / "old").exists()
+    # every check passed (stand-in words and session): the take recorded before moves aside, in this folder only
+    words.write_text("demo-recorder\n123456789012\n")
+    (out / "session" / "state.json").write_text('{"cookies": [], "origins": [], "omni": "https://omni.example.com"}')
+    r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=30)
+    assert r.returncode == 1 and "no camlog" in r.stdout                # the stand-in recorder writes nothing
+    assert not take.exists() and len(list((out / "raw" / "old").glob("00-probe-console-*.webm"))) == 1
+    assert _listing(VIDEO / "out" / "raw") == real
+
+
+def test_every_test_that_runs_record_sh_or_the_text_check_sets_the_output_folder():
+    import ast
+    source = Path(__file__).read_text()
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.FunctionDef) or node.name in ("isolated", "test_every_test_that_runs_record_sh_or_the_text_check_sets_the_output_folder"):
+            continue
+        body = ast.get_source_segment(source, node)
+        if any(name in body for name in ('"record.sh"', '"check_texts.sh"', "check_texts.sh\"")):
+            assert "isolated(" in body, f"{node.name} runs a script that reads or writes demo_video/out without isolated()"
 
 
 def test_console_login_writes_a_600_file_and_prints_no_token(tmp_path, monkeypatch, capsys):
