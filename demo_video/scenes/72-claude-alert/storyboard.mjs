@@ -4,8 +4,8 @@
 // alert with the plugin's tool (so scripts/alert.py does not know it), the take ends on Claude Code's answer instead.
 //   demo_video/scenes/record.sh 72-claude-alert 600
 // Notes (caption anchors): alert_asked, alert_done (seconds, how: script or plugin, continued: whether claude -c went
-// on with the conversation), status_typed, status_shown (the status), and permission_yes for each shell command
-// answered "Yes" (lib/claude.mjs). Shots (each with its rec.text): wide, alert_answer (Claude Code's answer: the
+// on with the conversation), status_typed, status_shown (the status).
+// Shots (each with its rec.text): wide, alert_answer (Claude Code's answer: the
 // alert's name and threshold), status_row (the status line).
 import { term } from '../lib/plugin.mjs';
 import { startClaude, quitClaude, request, rows, bufferRows, lastRowWith } from '../lib/claude.mjs';
@@ -37,13 +37,13 @@ export default async function storyboard({ page, rec, option }) {
 
   const text = prompt('3-create-alert.md');
   rec.note('alert_asked');
-  const { prompts, seconds } = await request(page, rec, cam, text, { limitMs: ALERT_SECONDS * 1000 });
+  const { seconds } = await request(page, rec, cam, text, { limitMs: ALERT_SECONDS * 1000 });
   // how the alert was made: the transcript's commands (the last request's) and the screen
   const { all } = await bufferRows(page);
   const from = lastRowWith(all, `❯ ${text.split('\n')[0].slice(0, 20)}`);
   const answer = all.slice(Math.max(0, from)).join('\n');
   const byScript = /scripts\/alert\.py create/.test(answer);
-  rec.note('alert_done', { seconds: Math.round(seconds), how: byScript ? 'script' : 'plugin', continued, permissions: prompts.length });
+  rec.note('alert_done', { seconds: Math.round(seconds), how: byScript ? 'script' : 'plugin', continued });
   // Claude Code's last answer: from its last text row (● not followed by a tool's name) to the row above the box
   const r = await rows(page);
   let box = r.length - 1;

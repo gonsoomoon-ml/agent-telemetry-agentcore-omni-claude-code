@@ -5,7 +5,7 @@
 //   demo_video/tools/operator_pc/run.sh term
 //   demo_video/scenes/record.sh 50-claude 1500
 // Notes (caption anchors): claude_ready, cause_asked, cause_done, fix_asked, tests_passed, deploy_started,
-// deploy_ready, fix_done, and permission_yes for each shell command answered "Yes" (this time only, lib/claude.mjs).
+// deploy_ready, fix_done.
 // Shots (each with its rec.text): wide, cause_table (the answer's table of spans), cause_answer (the answer below the
 // table: why it is slow), tests_line (the row that says the tests passed), ready_line (the row with READY), fix_answer
 // (Claude Code's last answer).
@@ -54,8 +54,8 @@ async function frameBufferRows(page, cam, key, first, last, opts, label, cells) 
 export async function askCause(page, rec, cam) {
   const text = prompt('1-find-cause.md');
   rec.note('cause_asked');
-  const { prompts, seconds } = await request(page, rec, cam, text, { limitMs: CAUSE_SECONDS * 1000 });
-  rec.note('cause_done', { seconds: Math.round(seconds), permissions: prompts.length });
+  const { seconds } = await request(page, rec, cam, text, { limitMs: CAUSE_SECONDS * 1000 });
+  rec.note('cause_done', { seconds: Math.round(seconds) });
   const { all } = await bufferRows(page);
   const from = requestRow(all, text);
   if (from < 0) throw new Error("prompt 1's row is not in the terminal's buffer");
@@ -82,7 +82,7 @@ export async function askCause(page, rec, cam) {
   await scrollDown(page);
   await cam.reset('wide');
   await cam.hold(1500);
-  return { seconds, prompts };
+  return { seconds };
 }
 
 export default async function storyboard({ page, rec, option }) {
@@ -129,8 +129,8 @@ export default async function storyboard({ page, rec, option }) {
   };
   const fix = prompt('2-fix-and-redeploy.md');
   rec.note('fix_asked');
-  const { prompts, seconds } = await request(page, rec, cam, fix, { limitMs: FIX_SECONDS * 1000, watch });
-  rec.note('fix_done', { seconds: Math.round(seconds), permissions: prompts.length });
+  const { seconds } = await request(page, rec, cam, fix, { limitMs: FIX_SECONDS * 1000, watch });
+  rec.note('fix_done', { seconds: Math.round(seconds) });
   // Claude Code's last answer: from its last text row (● not followed by a tool's name) to the row above the box
   const r = await rows(page);
   let box = r.length - 1;

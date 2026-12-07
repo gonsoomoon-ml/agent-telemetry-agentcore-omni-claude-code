@@ -8,7 +8,7 @@
     "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"
   },
   "permissions": {
-    "defaultMode": "default",
+    "defaultMode": "dontAsk",
     "allow": [
       "Skill",
       "mcp__plugin_aws-core_aws-mcp",
@@ -22,7 +22,9 @@
       "Bash(git diff --stat)",
       "Bash(git status)",
       "Bash(git status --short)",
-      "Bash(uv run python scripts/alert.py:*)"
+      "Bash(uv run python scripts/alert.py:*)",
+      "Edit(~/agent-telemetry-agentcore-omni-claude-code/agents/**)",
+      "Edit(~/agent-telemetry-agentcore-omni-claude-code/tests/**)"
     ],
     "deny": [
       "Bash(aws:*)",
