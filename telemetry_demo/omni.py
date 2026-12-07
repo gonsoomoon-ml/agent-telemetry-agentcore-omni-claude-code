@@ -1,4 +1,6 @@
-"""Read one run's trace back from the CloudWatch Omni query API and turn its spans into numbers."""
+"""Read one run's trace back from the CloudWatch Omni query API and turn its spans into numbers;
+create, read and delete the demo's one Omni alert."""
+import os
 import re
 import time
 
@@ -10,6 +12,7 @@ from telemetry_demo.masking import say
 _DONE = ("Complete", "Failed", "Cancelled")
 QUERY_TIMEOUT_SECONDS = 120
 _MATCHED = ("total_tokens", "tool_calls", "code_input_tokens")
+ALERT_PROFILE_NAME = "DefaultAccessProfileForAsyncWorkflows"
 
 
 def omni_client():
@@ -122,3 +125,85 @@ def wait_for_trace(session_id: str, timeout: int = 900, every: int = 30, query=r
         if time.monotonic() + every > deadline:
             return None
         time.sleep(every)
+
+
+def space_and_profile(omni=None) -> tuple[str, str]:
+    """The Omni space and access profile for the alert: OMNI_SPACE_ID and OMNI_PROFILE_ID when set,
+    else the account's only space and its profile named ALERT_PROFILE_NAME. Never printed."""
+    space_id, profile_id = os.environ.get("OMNI_SPACE_ID"), os.environ.get("OMNI_PROFILE_ID")
+    if space_id and profile_id:
+        return space_id, profile_id
+    client = omni or omni_client()
+    spaces = client.list_spaces()["items"]
+    if len(spaces) == 1:
+        space_id = spaces[0]["spaceId"]
+        profile = next((p for p in client.list_access_profiles(spaceId=space_id)["items"]
+                        if p["name"] == ALERT_PROFILE_NAME), None)
+        if profile:
+            return space_id, profile["profileId"]
+        reason = f"the Omni space has no access profile named {ALERT_PROFILE_NAME}"
+    else:
+        reason = f"found {len(spaces)} Omni spaces, not one"
+    raise RuntimeError(f"Omni alert: {reason}; set OMNI_SPACE_ID and OMNI_PROFILE_ID")
+
+
+def alert_request(space_id: str, profile_id: str, threshold: int) -> dict:
+    """The CreateAlert arguments: critical when one code agent run in the last 10 minutes read more input tokens
+    than `threshold`. No notification channel."""
+    return {"spaceId": space_id, "profileId": profile_id, "name": config.ALERT_NAME,
+            "description": "Input tokens of one code agent run are above the threshold",
+            "notificationsEnabled": False,
+            "rule": {"telemetryRule": {
+                "query": {"language": "SQL", "expression":
+                    "SELECT MAX(CAST(attributes['gen_ai.usage.input_tokens'] AS DOUBLE)) AS max_input_tokens "
+                    "FROM traces.default WHERE `@timestamp` BETWEEN NOW() - INTERVAL '10 MINUTE' AND NOW() "
+                    "AND name = 'invoke_agent code_agent'"},
+                "condition": {"thresholdMode": "FIELD_VALUE", "thresholdField": "max_input_tokens",
+                              "comparator": "GT", "criticalThreshold": float(threshold)},
+                "evaluation": {"intervalSeconds": 300}, "noData": {"treatAs": "OK"}}}}
+
+
+def create_alert(state: dict, threshold: int, omni=None) -> str:
+    """Create the alert and record it in `state` (the caller saves it); the one already recorded is kept."""
+    if "alert" in state:
+        return state["alert"]["id"]
+    client = omni or omni_client()
+    space_id, profile_id = space_and_profile(client)
+    alert_id = client.create_alert(**alert_request(space_id, profile_id, threshold))["alert"]["alertId"]
+    state["alert"] = {"id": alert_id, "space_id": space_id}
+    return alert_id
+
+
+def alert_state(state: dict, omni=None) -> str:
+    """"OK", "WARNING", "CRITICAL" or "NODATA" for the alert recorded in `state`."""
+    if "alert" not in state:
+        raise RuntimeError("no alert in the state file; run scripts/alert.py create")
+    client = omni or omni_client()
+    alert = state["alert"]
+    return client.get_alert(spaceId=alert["space_id"], alertId=alert["id"])["alert"]["state"]["value"]
+
+
+def find_alerts(space_id: str, omni=None) -> list[str]:
+    """IDs of the alerts in the space named exactly config.ALERT_NAME, through every page."""
+    client, ids, token = omni or omni_client(), [], None
+    while True:
+        page = client.list_alerts(spaceId=space_id, **({"nextToken": token} if token else {}))
+        ids += [a["alertId"] for a in page.get("items", []) if a["name"] == config.ALERT_NAME]
+        token = page.get("nextToken")
+        if not token:
+            return ids
+
+
+def delete_alert(state: dict, omni=None) -> bool:
+    """Delete the alert recorded in `state` (and drop it from `state`); without one, every alert named
+    config.ALERT_NAME in the space. False when there was none to delete."""
+    client = omni or omni_client()
+    if "alert" in state:
+        space_id, ids = state["alert"]["space_id"], [state["alert"]["id"]]
+    else:
+        space_id, _ = space_and_profile(client)
+        ids = find_alerts(space_id, client)
+    for alert_id in ids:  # DeleteAlert gives no error for an alert that is already gone
+        client.delete_alert(spaceId=space_id, alertId=alert_id)
+    state.pop("alert", None)
+    return bool(ids)

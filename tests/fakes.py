@@ -180,6 +180,64 @@ class FakeLogs(_Recorder):
         self.groups.remove(kw["logGroupName"])
 
 
+class FakeOmni(_Recorder):
+    """cloudwatchomni alerts, with the keys list_spaces and list_access_profiles gave in the account.
+
+    Space N has the ID "space-N" and two access profiles; alerts come one per list page so paging is exercised.
+    """
+
+    def __init__(self, spaces=1):
+        super().__init__()
+        self.spaces = [f"space-{n}" for n in range(1, spaces + 1)]
+        self.alerts = {}  # alert id -> {"name", "spaceId"}
+
+    def list_spaces(self, **kw):
+        self._call("list_spaces", kw)
+        return {"items": [{"spaceId": s, "name": f"{s}-name", "status": "ACTIVE", "region": "us-west-2",
+                           "spaceArn": f"arn:aws:cloudwatchomni:us-west-2:123456789012:space/{s}"}
+                          for s in self.spaces]}
+
+    def list_access_profiles(self, **kw):
+        self._call("list_access_profiles", kw)
+        return {"items": [{"profileId": "profile-other", "name": "SomeOtherProfile", "profileType": "CUSTOMER_MANAGED"},
+                          {"profileId": "profile-async", "name": "DefaultAccessProfileForAsyncWorkflows",
+                           "profileType": "SERVICE_MANAGED"}]}
+
+    def create_alert(self, **kw):
+        self._call("create_alert", kw)
+        alert_id = f"alert-abcdefghij-{len(self.calls)}"
+        self.alerts[alert_id] = {"name": kw["name"], "spaceId": kw["spaceId"]}
+        arn = f"arn:aws:cloudwatchomni:us-west-2:123456789012:alert/{alert_id}"
+        return {"alertArn": arn, "alert": {"alertId": alert_id, "name": kw["name"], "alertArn": arn}}
+
+    def _alert(self, kw, operation):
+        found = self.alerts.get(kw["alertId"])
+        if found is None or found["spaceId"] != kw["spaceId"]:
+            raise _client_error("ResourceNotFoundException", operation)
+        return found
+
+    def get_alert(self, **kw):
+        self._call("get_alert", kw)
+        return {"alert": {"alertId": kw["alertId"], "name": self._alert(kw, "GetAlert")["name"],
+                          "state": {"value": "OK"}}}
+
+    def delete_alert(self, **kw):
+        """Like the service: deleting an alert that is gone is no error."""
+        self._call("delete_alert", kw)
+        if self.alerts.get(kw["alertId"], {}).get("spaceId") == kw["spaceId"]:
+            del self.alerts[kw["alertId"]]
+
+    def list_alerts(self, **kw):
+        self._call("list_alerts", kw)
+        ids = [i for i, a in self.alerts.items() if a["spaceId"] == kw["spaceId"]]
+        start = int(kw.get("nextToken", 0))
+        page = {"items": [{"alertId": i, "name": self.alerts[i]["name"], "state": {"value": "OK"}}
+                          for i in ids[start:start + 1]]}
+        if start + 1 < len(ids):
+            page["nextToken"] = str(start + 1)
+        return page
+
+
 class FakeSts:
     def get_caller_identity(self):
         return {"Account": "123456789012"}
@@ -190,9 +248,10 @@ class FakeAws:
 
     def __init__(self):
         self.control, self.iam, self.s3, self.logs = FakeControl(), FakeIam(), FakeS3(), FakeLogs()
+        self.omni = FakeOmni(spaces=1)
         self.sleeps = []
         self._clients = {"bedrock-agentcore-control": self.control, "iam": self.iam, "s3": self.s3,
-                         "logs": self.logs, "sts": FakeSts()}
+                         "logs": self.logs, "sts": FakeSts(), "cloudwatchomni": self.omni}
 
     def client(self, name):
         return self._clients[name]
@@ -201,4 +260,5 @@ class FakeAws:
         """Every resource still in the fake account, as "kind name"."""
         return ([f"Runtime {r['agentRuntimeName']}" for r in self.control.runtimes.values()]
                 + [f"role {n}" for n in self.iam.roles] + [f"bucket {n}" for n in self.s3.buckets]
-                + [f"log group {g}" for g in self.logs.groups])
+                + [f"log group {g}" for g in self.logs.groups]
+                + [f"alert {a['name']}" for a in self.omni.alerts.values()])

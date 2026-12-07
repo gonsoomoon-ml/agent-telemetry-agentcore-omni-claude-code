@@ -14,6 +14,8 @@ def fake_aws(monkeypatch, tmp_path):
     aws = FakeAws()
     monkeypatch.setattr(config, "session", lambda: aws)
     monkeypatch.setattr(config, "_account_id", None)
+    monkeypatch.delenv("OMNI_SPACE_ID", raising=False)
+    monkeypatch.delenv("OMNI_PROFILE_ID", raising=False)
     monkeypatch.setattr(aws_resources.time, "sleep", aws.sleeps.append)
     monkeypatch.setattr(state, "STATE_PATH", tmp_path / "state.json")
     package = tmp_path / "package.zip"
@@ -95,6 +97,7 @@ def _demo_account(aws):
         aws.control.add(config.runtime_name(agent))
         aws.iam.add(config.role_name(agent))
         aws.logs.groups.append(config.log_group_prefix(agent) + "abcdefghij-DEFAULT")
+    aws.omni.create_alert(spaceId="space-1", name=config.ALERT_NAME)
     aws.s3.buckets.pop("bucket")
     aws.s3.buckets["agenttelemetry-code-abcdef0123"] = {"code_agent/package.zip": b"", "doc_agent/package.zip": b""}
 
@@ -102,7 +105,7 @@ def _demo_account(aws):
 def test_destroy_works_without_a_state_file(fake_aws):
     _demo_account(fake_aws)
     deleted = destroy({})
-    assert len(deleted) == 7 and fake_aws.left() == []
+    assert len(deleted) == 8 and fake_aws.left() == []
 
 
 def test_destroy_leaves_other_resources_alone(fake_aws):
@@ -111,8 +114,10 @@ def test_destroy_leaves_other_resources_alone(fake_aws):
     fake_aws.iam.add("other-role")
     fake_aws.s3.buckets["other-bucket"] = {"k": b""}
     fake_aws.logs.groups.append("/aws/bedrock-agentcore/runtimes/other_runtime-abcdefghij-DEFAULT")
+    fake_aws.omni.create_alert(spaceId="space-1", name="other-alert")
     destroy({})
     assert sorted(fake_aws.left()) == sorted(["Runtime other_runtime", "role other-role", "bucket other-bucket",
+                                              "alert other-alert",
                                               "log group /aws/bedrock-agentcore/runtimes/other_runtime-abcdefghij-DEFAULT"])
 
 

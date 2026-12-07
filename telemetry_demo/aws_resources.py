@@ -6,9 +6,9 @@ import json
 import secrets
 import time
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
-from telemetry_demo import config, packaging, state
+from telemetry_demo import config, omni, packaging, state
 from telemetry_demo.masking import say
 
 CREATE_TRIES, CREATE_STEP = 8, 15  # a new role takes a while before the service may use it
@@ -188,6 +188,18 @@ def _missing(call, *missing_codes: str) -> bool:
         raise
 
 
+def _destroy_alert(state_: dict, deleted: list[str]) -> None:
+    """The Omni alert: the one in the state file, else every alert with the demo's name. A failure names this
+    step and the error's kind and code only: an Omni message can hold the space ID."""
+    try:
+        if omni.delete_alert(state_):
+            deleted.append(f"alert {config.ALERT_NAME}")
+    except ClientError as e:
+        raise RuntimeError(f"alert not deleted: ClientError {_code(e)}") from None
+    except BotoCoreError as e:
+        raise RuntimeError(f"alert not deleted: {type(e).__name__}") from None
+
+
 def _destroy_runtimes(deleted: list[str]) -> None:
     control = _client("bedrock-agentcore-control")
     for agent in config.AGENTS:
@@ -248,8 +260,9 @@ def _destroy_log_groups(deleted: list[str]) -> None:
 
 def destroy(state_: dict) -> list[str]:
     """Remove what the demo made, found by name, so it works without a state file; what is missing is skipped.
-    state_ is the loaded state file; the alert (a later step) is the first thing it will be needed for."""
+    The alert goes first, so that a later failure cannot leave it behind; nothing else runs until it is gone."""
     deleted: list[str] = []
+    _destroy_alert(state_, deleted)
     _destroy_runtimes(deleted)
     _destroy_roles(deleted)
     _destroy_buckets(deleted)

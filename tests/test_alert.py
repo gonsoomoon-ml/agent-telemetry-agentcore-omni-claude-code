@@ -1,0 +1,84 @@
+import pytest
+from botocore.exceptions import ClientError
+
+from fakes import FakeOmni
+from telemetry_demo import omni, state
+from telemetry_demo.aws_resources import destroy
+from test_aws_resources import fake_aws  # noqa: F401  (the fixture)
+
+
+@pytest.fixture(autouse=True)
+def no_omni_variables(monkeypatch, tmp_path):
+    monkeypatch.delenv("OMNI_SPACE_ID", raising=False)
+    monkeypatch.delenv("OMNI_PROFILE_ID", raising=False)
+    monkeypatch.setattr(state, "STATE_PATH", tmp_path / "state.json")
+
+
+def test_alert_request():
+    r = omni.alert_request("space-1", "profile-1", 20000)
+    rule = r["rule"]["telemetryRule"]
+    assert r["name"] == "agenttelemetry-code-agent-input-tokens" and r["notificationsEnabled"] is False
+    assert (r["spaceId"], r["profileId"]) == ("space-1", "profile-1")
+    assert "`@timestamp` BETWEEN NOW() - INTERVAL '10 MINUTE' AND NOW()" in rule["query"]["expression"]
+    assert "name = 'invoke_agent code_agent'" in rule["query"]["expression"] and rule["query"]["language"] == "SQL"
+    assert rule["condition"] == {"thresholdMode": "FIELD_VALUE", "thresholdField": "max_input_tokens",
+                                 "comparator": "GT", "criticalThreshold": 20000.0}
+    assert rule["evaluation"] == {"intervalSeconds": 300} and rule["noData"] == {"treatAs": "OK"}
+
+
+def test_environment_variables_win(monkeypatch):
+    monkeypatch.setenv("OMNI_SPACE_ID", "space-9"); monkeypatch.setenv("OMNI_PROFILE_ID", "profile-9")
+    assert omni.space_and_profile(omni=FakeOmni(spaces=2)) == ("space-9", "profile-9")
+
+
+def test_one_space_is_found_and_two_are_an_error(monkeypatch):     # both variables unset
+    assert omni.space_and_profile(omni=FakeOmni(spaces=1)) == ("space-1", "profile-async")
+    with pytest.raises(RuntimeError, match="OMNI_SPACE_ID"):
+        omni.space_and_profile(omni=FakeOmni(spaces=2))
+
+
+def test_create_twice_makes_one_alert():
+    fake, st = FakeOmni(spaces=1), {}
+    assert omni.create_alert(st, 20000, omni=fake) == omni.create_alert(st, 20000, omni=fake)
+    assert fake.count("create_alert") == 1 and st["alert"]["space_id"] == "space-1"
+
+
+def test_state_and_delete():
+    fake, st = FakeOmni(spaces=1), {}
+    omni.create_alert(st, 20000, omni=fake)
+    assert omni.alert_state(st, omni=fake) == "OK"
+    assert omni.delete_alert(st, omni=fake) is True and "alert" not in st and omni.delete_alert(st, omni=fake) is False
+
+
+def test_delete_without_state_finds_the_alert_by_name():
+    fake = FakeOmni(spaces=1)
+    lost = omni.create_alert({}, 20000, omni=fake)                 # made, and then the state file was lost
+    fake.create_alert(**{**omni.alert_request("space-1", "profile-async", 1), "name": "someone-elses"})
+    assert omni.find_alerts("space-1", omni=fake) == [lost]
+    assert omni.delete_alert({}, omni=fake) is True and omni.find_alerts("space-1", omni=fake) == []
+    assert omni.delete_alert({}, omni=fake) is False and fake.count("delete_alert") == 1      # the other alert is left
+
+
+def test_destroy_deletes_the_alert_first(fake_aws):  # noqa: F811
+    st = {}; omni.create_alert(st, 20000, omni=fake_aws.omni)
+    assert destroy(st)[0].startswith("alert ")
+
+
+def test_a_failed_alert_delete_stops_destroy_and_names_only_the_step(fake_aws):  # noqa: F811
+    fake_aws.control.add("agenttelemetry_code_agent")
+    st = {}; omni.create_alert(st, 20000, omni=fake_aws.omni)
+
+    def refuse(**kw):
+        raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": "no access to space-1"}},
+                          "DeleteAlert")
+    fake_aws.omni.delete_alert = refuse
+    with pytest.raises(RuntimeError) as failed:
+        destroy(st)
+    assert str(failed.value) == "alert not deleted: ClientError AccessDeniedException"
+    assert fake_aws.control.count("list_agent_runtimes") == 0 and st["alert"]["space_id"] == "space-1"
+
+
+def test_a_recorded_alert_that_is_already_gone_is_dropped():
+    fake, st = FakeOmni(spaces=1), {"alert": {"id": "alert-abcdefghij", "space_id": "space-1"}}
+    omni.delete_alert(st, omni=fake)
+    assert "alert" not in st and fake.count("delete_alert") == 1
