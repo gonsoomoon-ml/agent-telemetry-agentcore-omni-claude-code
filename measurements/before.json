@@ -1,0 +1,184 @@
+{
+  "label": "before",
+  "at": "2026-12-07T15:59:47+00:00",
+  "runs": [
+    {
+      "question": "slow",
+      "session": "agenttelemetry-slow-20261207-155108-tjuvfntrwzeq",
+      "seconds": 52.6,
+      "answer": "**표준 (SYNTHETIC-STD §4.2)**\n- 송신 측은 HARQ 프로세스로 블록을 보내면 그 프로세스의 재전송 타이머를 시작합니다. 타이머가 만료되기 전에 ACK가 오면 타이머를 멈추고 프로세스를 해제합니다. 만료되면 블록이 손실된 것으로 보고 재전송을 스케줄합니다.\n- 타이머 길이는 슬롯 단위로 설정하며 기본값은 8, 범위는 4~32입니다.\n\n**코드 구현**\n- `mac/retx_queue.c`의 `harq_rtx_timer_start`는 재전송을 큐에 넣을 때 타이머를 시작합니다. 이때 `expires_at_slot = now_slot + g_harq_rtx_timer_slots`로 설정합니다.\n- `mac/ack_tracker.c`의 `harq_rtx_timer_stop`은 ACK를 받으면 타이머를 멈추고, `ack_tracker_watch`에서 호출됩니다.\n- `mac/rtx_expiry.c`의 `on_harq_rtx_timer_expiry`는 ACK 없이 만료됐을 때 실행됩니다. 재전송 횟수가 `MAX_RETX`(4) 미만이면 재전송을 하나 더 큐에 넣고, 아니면 블록을 버립니다.\n- `oam/param_loader.c`의 `param_loader_load`는 프로파일 값을 `g_harq_rtx_timer_slots`에 설정하며, `harq_params_clamp_timer`로 범위를 제한합니다. `config/harq_params.h`의 `HARQ_RTX_TIMER_SLOTS`는 기본값 8이고, 허용 범위는 `HARQ_RTX_TIMER_SLOTS_MIN`(2)~`HARQ_RTX_TIMER_SLOTS_MAX`(32)입니다.\n- 코드의 최솟값(2)이 표준의 최솟값(4)과 다릅니다.",
+      "doc": {
+        "tool_calls": 2,
+        "usage": {
+          "inputTokens": 2266,
+          "outputTokens": 903,
+          "totalTokens": 3169
+        }
+      },
+      "code": {
+        "tool_calls": 37,
+        "usage": {
+          "inputTokens": 775560,
+          "outputTokens": 2792,
+          "totalTokens": 778352
+        }
+      },
+      "points_found": 4,
+      "trace": {
+        "trace_id": "6b16d5ec0b2bc39834bf63c13ca32f1e",
+        "trace_seconds": 50.824997421,
+        "total_tokens": 781521,
+        "input_tokens": 777826,
+        "output_tokens": 3695,
+        "llm_calls": 39,
+        "tool_calls": 39,
+        "spans": 161,
+        "code_input_tokens": 775560
+      }
+    },
+    {
+      "question": "slow",
+      "session": "agenttelemetry-slow-20261207-155220-bwuzafpbnauo",
+      "seconds": 47.4,
+      "answer": "**표준 (SYNTHETIC-STD §4.2)**\n- 송신기가 HARQ 프로세스로 블록을 보내면 해당 프로세스의 재전송 타이머를 시작합니다.\n- 타이머가 만료되기 전에 ACK가 오면 타이머를 멈추고 프로세스를 해제합니다. 만료되면 블록이 손실된 것으로 보고 재전송을 스케줄합니다.\n- 타이머 길이는 슬롯 단위로 설정하며, 기본값은 8이고 설정 범위는 4~32입니다.\n\n**코드 구현**\n- `mac/retx_queue.c`의 `harq_rtx_timer_start`가 타이머를 시작합니다. 만료 시점은 `now_slot + g_harq_rtx_timer_slots`이고, `retx_queue_push`가 이 함수를 호출합니다.\n- `mac/ack_tracker.c`의 `harq_rtx_timer_stop`은 ACK를 받으면 타이머를 해제하며, `ack_tracker_watch`가 호출합니다.\n- `mac/rtx_expiry.c`의 `on_harq_rtx_timer_expiry`는 ACK 없이 만료되면 재전송을 한 번 더 큐에 넣습니다. `MAX_RETX`(4u)에 도달하면 블록을 폐기합니다.\n- `oam/param_loader.c`의 `param_loader_load`는 프로파일의 `rtx_timer_slots`로 `g_harq_rtx_timer_slots`를 설정하고, `harq_params_clamp_timer`로 범위를 제한합니다. 기본값 `HARQ_RTX_TIMER_SLOTS`(8)와 범위 `HARQ_RTX_TIMER_SLOTS_MIN`(2u)~`HARQ_RTX_TIMER_SLOTS_MAX`(32u)는 `config/harq_params.h`에 정의되어 있습니다.\n- 표준의 최소값은 4인데 코드의 `HARQ_RTX_TIMER_SLOTS_MIN`은 2u입니다. 기본값 8과 최대값 32는 서로 같습니다.",
+      "doc": {
+        "tool_calls": 2,
+        "usage": {
+          "inputTokens": 2272,
+          "outputTokens": 948,
+          "totalTokens": 3220
+        }
+      },
+      "code": {
+        "tool_calls": 37,
+        "usage": {
+          "inputTokens": 773113,
+          "outputTokens": 2714,
+          "totalTokens": 775827
+        }
+      },
+      "points_found": 4,
+      "trace": {
+        "trace_id": "6b16d6350d5b6988216bfc5a1126a292",
+        "trace_seconds": 45.738401632,
+        "total_tokens": 779047,
+        "input_tokens": 775385,
+        "output_tokens": 3662,
+        "llm_calls": 39,
+        "tool_calls": 39,
+        "spans": 161,
+        "code_input_tokens": 773113
+      }
+    },
+    {
+      "question": "slow",
+      "session": "agenttelemetry-slow-20261207-155328-kzexqoroeept",
+      "seconds": 48.3,
+      "answer": "**표준 (SYNTHETIC-STD §4.2)**\n- 송신기는 HARQ 프로세스로 블록을 보내면 그 프로세스의 재전송 타이머를 시작합니다. 타이머가 끝나기 전에 ACK가 오면 타이머를 멈추고 프로세스를 해제합니다. 타이머가 만료되면 블록이 손실된 것으로 보고 재전송을 스케줄합니다.\n- 타이머 길이는 슬롯 단위로 설정하며, 기본값은 8이고 설정 범위는 4~32입니다.\n\n**코드 구현**\n- `mac/retx_queue.c`의 `harq_rtx_timer_start`가 `expires_at_slot = now_slot + g_harq_rtx_timer_slots`로 타이머를 시작합니다. `retx_queue_push`가 이 함수를 호출합니다.\n- `mac/ack_tracker.c`의 `harq_rtx_timer_stop`은 ACK를 받으면 타이머를 해제합니다. `ack_tracker_watch`가 호출합니다.\n- `mac/rtx_expiry.c`의 `on_harq_rtx_timer_expiry`는 ACK 없이 타이머가 만료되면 재전송을 한 번 더 큐에 넣습니다. `MAX_RETX`(4u)에 도달하면 블록을 폐기합니다.\n- `oam/param_loader.c`의 `param_loader_load`는 프로파일의 `rtx_timer_slots`로 `g_harq_rtx_timer_slots`를 설정하고, `harq_params_clamp_timer`로 범위를 제한합니다. 기본값 `HARQ_RTX_TIMER_SLOTS`(8u)와 상·하한은 `config/harq_params.h`에 있습니다.\n- 표준의 하한은 4인데 코드의 `HARQ_RTX_TIMER_SLOTS_MIN`은 2u입니다. 상한은 32로 같습니다.",
+      "doc": {
+        "tool_calls": 2,
+        "usage": {
+          "inputTokens": 2263,
+          "outputTokens": 878,
+          "totalTokens": 3141
+        }
+      },
+      "code": {
+        "tool_calls": 37,
+        "usage": {
+          "inputTokens": 774079,
+          "outputTokens": 2789,
+          "totalTokens": 776868
+        }
+      },
+      "points_found": 4,
+      "trace": {
+        "trace_id": "6b16d6782a80039f7fd584ab5b08894b",
+        "trace_seconds": 46.524104558,
+        "total_tokens": 780009,
+        "input_tokens": 776342,
+        "output_tokens": 3667,
+        "llm_calls": 39,
+        "tool_calls": 39,
+        "spans": 161,
+        "code_input_tokens": 774079
+      }
+    },
+    {
+      "question": "slow",
+      "session": "agenttelemetry-slow-20261207-155436-awdymodlbrxm",
+      "seconds": 48.7,
+      "answer": "**표준 동작 (SYNTHETIC-STD §4.2)**\n- 송신기는 HARQ 프로세스로 블록을 보낸 뒤 그 프로세스의 재전송 타이머를 시작합니다.\n- 타이머가 끝나기 전에 ACK가 오면 타이머를 멈추고 프로세스를 해제합니다.\n- 타이머가 만료되면 블록이 손실된 것으로 보고 재전송을 스케줄합니다.\n- 타이머 길이는 슬롯 단위로 설정합니다. 기본값은 8이고, 설정 범위는 4~32입니다.\n\n**코드 구현**\n- `mac/retx_queue.c`의 `harq_rtx_timer_start`: 재전송이 큐에 들어갈 때 타이머를 시작합니다. `expires_at_slot = now_slot + g_harq_rtx_timer_slots`로 설정합니다.\n- `mac/ack_tracker.c`의 `harq_rtx_timer_stop`: `ack_tracker_watch`가 `g_acked` 설정을 감지하면 이 함수로 타이머를 멈춥니다.\n- `mac/rtx_expiry.c`의 `on_harq_rtx_timer_expiry`: ACK 없이 만료되면 재전송을 한 번 더 큐에 넣습니다. `MAX_RETX`(4u)에 도달하면 블록을 버립니다.\n- `config/harq_params.h`: `HARQ_RTX_TIMER_SLOTS`는 기본 8u입니다. `HARQ_RTX_TIMER_SLOTS_MIN`은 2u, `HARQ_RTX_TIMER_SLOTS_MAX`는 32u입니다. `oam/param_loader.c`의 `param_loader_load`는 `harq_params_clamp_timer`로 프로파일 값을 이 범위에 맞춥니다.\n- 표준의 최소값은 4인데 코드의 `HARQ_RTX_TIMER_SLOTS_MIN`은 2u입니다. 하한이 서로 다릅니다.",
+      "doc": {
+        "tool_calls": 2,
+        "usage": {
+          "inputTokens": 2279,
+          "outputTokens": 875,
+          "totalTokens": 3154
+        }
+      },
+      "code": {
+        "tool_calls": 37,
+        "usage": {
+          "inputTokens": 774476,
+          "outputTokens": 2811,
+          "totalTokens": 777287
+        }
+      },
+      "points_found": 4,
+      "trace": {
+        "trace_id": "6b16d6bc1465cf82466532c408d451b6",
+        "trace_seconds": 47.076235068,
+        "total_tokens": 780441,
+        "input_tokens": 776755,
+        "output_tokens": 3686,
+        "llm_calls": 39,
+        "tool_calls": 39,
+        "spans": 161,
+        "code_input_tokens": 774476
+      }
+    },
+    {
+      "question": "slow",
+      "session": "agenttelemetry-slow-20261207-155545-mcelvyvvuaeh",
+      "seconds": 50.4,
+      "answer": "**표준 (SYNTHETIC-STD §4.2)**\n- 블록을 HARQ 프로세스로 전송하면 그 프로세스의 재전송 타이머가 시작됩니다. 타이머가 끝나기 전에 ACK가 오면 타이머를 멈추고 프로세스를 해제합니다. 타이머가 만료되면 블록이 손실된 것으로 보고 재전송을 스케줄합니다.\n- 타이머 길이는 슬롯 수로 설정합니다. 기본값은 8이고, 설정 범위는 4~32입니다.\n\n**코드**\n- `mac/retx_queue.c`의 `harq_rtx_timer_start`는 재전송이 큐에 들어갈 때 타이머를 시작합니다. `expires_at_slot`은 `now_slot + g_harq_rtx_timer_slots`로 정합니다.\n- `mac/ack_tracker.c`의 `harq_rtx_timer_stop`은 ACK를 받으면 타이머를 멈춥니다. `ack_tracker_watch`가 이 함수를 호출합니다.\n- `mac/rtx_expiry.c`의 `on_harq_rtx_timer_expiry`는 ACK 없이 타이머가 만료되면 실행됩니다. 재전송을 한 번 더 큐에 넣고, `MAX_RETX`(4)에 도달하면 블록을 버립니다.\n- `config/harq_params.h`의 `HARQ_RTX_TIMER_SLOTS`는 기본값 8슬롯입니다. 운영자 설정 범위는 `HARQ_RTX_TIMER_SLOTS_MIN`(2)~`HARQ_RTX_TIMER_SLOTS_MAX`(32)입니다.\n- `oam/param_loader.c`의 `param_loader_load`는 프로파일의 `rtx_timer_slots` 값을 `harq_params_clamp_timer`로 제한한 뒤 `g_harq_rtx_timer_slots`에 넣습니다.\n- 코드의 최소값(2)이 표준의 최소값(4)과 다릅니다.",
+      "doc": {
+        "tool_calls": 2,
+        "usage": {
+          "inputTokens": 2264,
+          "outputTokens": 924,
+          "totalTokens": 3188
+        }
+      },
+      "code": {
+        "tool_calls": 36,
+        "usage": {
+          "inputTokens": 774050,
+          "outputTokens": 3184,
+          "totalTokens": 777234
+        }
+      },
+      "points_found": 4,
+      "trace": {
+        "trace_id": "6b16d701208dc37554497d7b7fc7c900",
+        "trace_seconds": 48.814488933,
+        "total_tokens": 780422,
+        "input_tokens": 776314,
+        "output_tokens": 4108,
+        "llm_calls": 39,
+        "tool_calls": 38,
+        "spans": 160,
+        "code_input_tokens": 774050
+      }
+    }
+  ],
+  "median": {
+    "trace_seconds": 47.076235068,
+    "total_tokens": 780422,
+    "llm_calls": 39,
+    "tool_calls": 39,
+    "code_input_tokens": 774079,
+    "runs": 5
+  }
+}
