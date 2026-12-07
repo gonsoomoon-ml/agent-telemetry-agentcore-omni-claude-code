@@ -224,7 +224,7 @@ SPEC = {
             # Claude Code at work: it loads the Omni skills and queries Omni (up to the answer, which starts at 66)
             piece("50-claude", 16.0, 64.0, WAIT, ko=[
                 beat("cause_asked", "Claude Code가 Omni skills로 Omni에 직접 쿼리를 보냅니다", offset=33.0,
-                     say="콘솔을 열지 않고 터미널에서 트레이스의 스팬을 가져옵니다.")]),
+                     say="빨간 줄은 허용 목록에 없는 명령이 거절된 것입니다. Claude Code는 막힌 명령 대신 플러그인의 도구로 넘어갑니다.")]),
             # cause_table (76.43): the table only, zoomed; the frame never shows the answer's last lines
             piece("50-claude", 77.2, 85.0, ko=[
                 beat("shot:cause_table", "Claude Code가 스팬을 표로 정리해 시간이 어디로 갔는지 보여 줍니다",
