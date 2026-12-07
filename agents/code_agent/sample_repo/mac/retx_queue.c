@@ -84,3 +84,7 @@ void rq12_console_reset(void)
 {
     memset(&g_rq12_console, 0, sizeof(g_rq12_console));
 }
+
+/*
+ * Maintenance notes for this module.
+ */

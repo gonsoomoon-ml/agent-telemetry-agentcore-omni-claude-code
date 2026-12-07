@@ -50,4 +50,35 @@ static inline uint32_t harq_params_clamp_timer(uint32_t slots)
     return slots;
 }
 
+/* Soft buffer kept per HARQ process, in kilobytes. */
+#define HARQ_SOFT_BUFFER_KB       64u
+
+/* Redundancy versions are sent in this order. */
+#define HARQ_RV_SEQUENCE_LEN      4u
+
+/* Blocks larger than this are split before they are sent, in bytes. */
+#define HARQ_MAX_TB_BYTES         8448u
+
+/* Feedback words older than this many slots are ignored. */
+#define HARQ_FEEDBACK_MAX_AGE     16u
+
+/* Users served by one HARQ entity. */
+#define HARQ_MAX_USERS            64u
+
+/* Profiles the operator may define for HARQ parameters. */
+#define HARQ_MAX_PROFILES         4u
+
+/*
+ * Maintenance notes for this module.
+ * - Every public function returns 0 on success and -1 when its input is refused.
+ * - The console counters are read by the operator console once per second.
+ * - Counters wrap at 2^32; the console shows the difference between two reads.
+ * - Tables in this file are sized at build time; nothing here allocates memory.
+ * - Functions here run on the slot thread only and take no locks.
+ * - Keep the public function names stable: the unit tests call them by name.
+ * - A user is identified by its radio network temporary identifier (rnti).
+ * - Log lines from this module go through the shared logger, never printf.
+ * - Review changes together with the scheduler owners.
+ */
+
 #endif /* HARQ_PARAMS_H */

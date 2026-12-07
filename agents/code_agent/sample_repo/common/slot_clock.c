@@ -84,3 +84,7 @@ void sc17_console_dump(void (*print)(const char *line))
     print("console counters");
     print(g_sc17_console.errors == 0u ? "  no errors" : "  errors seen");
 }
+
+/*
+ * Maintenance notes for this module.
+ */

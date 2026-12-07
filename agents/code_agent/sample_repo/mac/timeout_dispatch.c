@@ -75,3 +75,16 @@ void td18_console_reset(void)
 {
     memset(&g_td18_console, 0, sizeof(g_td18_console));
 }
+
+/*
+ * Maintenance notes for this module.
+ * - Every public function returns 0 on success and -1 when its input is refused.
+ * - The console counters are read by the operator console once per second.
+ * - Counters wrap at 2^32; the console shows the difference between two reads.
+ * - Tables in this file are sized at build time; nothing here allocates memory.
+ * - Functions here run on the slot thread only and take no locks.
+ * - Keep the public function names stable: the unit tests call them by name.
+ * - A user is identified by its radio network temporary identifier (rnti).
+ * - Log lines from this module go through the shared logger, never printf.
+ * - Review changes together with the scheduler owners.
+ */

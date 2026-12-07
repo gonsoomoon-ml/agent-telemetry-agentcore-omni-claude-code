@@ -78,3 +78,13 @@ uint32_t fr4_console_read(uint32_t which)
         return g_fr4_console.last_rnti;
     }
 }
+
+/*
+ * Maintenance notes for this module.
+ * - Every public function returns 0 on success and -1 when its input is refused.
+ * - The console counters are read by the operator console once per second.
+ * - Counters wrap at 2^32; the console shows the difference between two reads.
+ * - Tables in this file are sized at build time; nothing here allocates memory.
+ * - Functions here run on the slot thread only and take no locks.
+ * - Keep the public function names stable: the unit tests call them by name.
+ */
