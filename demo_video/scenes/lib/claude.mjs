@@ -146,15 +146,16 @@ export async function request(page, rec, cam, text, { limitMs = 600000, idleMs =
   throw new Error(`Claude Code did not finish within ${limitMs / 1000} s`);
 }
 
-/** The rows of Claude Code's last answer: from the row of the request (or a marker) to the row above its input box. */
-export function answerRows(r, fromNeedle) {
+/** Claude Code's last answer on the screen's rows r: [first, end], from its last text row ("● " not followed by a
+ * tool's name and "(") to the last row above the end line ("✻ … for Ns") and the input box; null when there is none. */
+export function lastAnswer(r) {
   let box = r.length - 1;
-  for (let k = r.length - 1; k >= 0; k--) { if (r[k].includes('❯')) { box = k; break; } }
+  while (box > 0 && !r[box].startsWith('❯')) box--;
   let end = box - 1;
-  while (end > 0 && (/^\s*[─━]+\s*$/.test(r[end]) || !r[end].trim())) end--;
-  let start = -1;
-  for (let k = end; k >= 0; k--) { if (r[k].includes(fromNeedle)) { start = k; break; } }
-  return start < 0 ? null : [start, end];
+  while (end > 0 && (!r[end].trim() || /^[\s─]*$/.test(r[end]) || /^✻ /.test(r[end].trim()))) end--;
+  let first = end;
+  while (first >= 0 && !(/^● /.test(r[first]) && !/^● [A-Za-z_-]+\(/.test(r[first]))) first--;
+  return first < 0 ? null : [first, end];
 }
 
 /** Every row of the terminal's buffer (the screen and what scrolled above it), and the buffer row at the top of the

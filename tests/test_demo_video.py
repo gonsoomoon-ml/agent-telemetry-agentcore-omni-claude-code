@@ -956,3 +956,47 @@ def test_a_failed_omni_query_prints_its_kind_only(monkeypatch, tmp_path, capsys)
     code, out = _cli(monkeypatch, tmp_path, capsys, [], query=fails)
     assert code == 2 and out.strip() == "take_state: the state could not be read: RuntimeError"
 
+
+def js(tmp_path, module: str, expression: str):
+    """The value of a JavaScript expression over a scene lib module's exports (as JSON), with a stand-in plugin folder
+    (an empty term.mjs): for the lib's pure functions; no browser, no terminal, no AWS."""
+    plugin = tmp_path / "plugin"; plugin.mkdir(exist_ok=True); (plugin / "term.mjs").write_text("")
+    url = (SCENES / "lib" / module).as_uri()
+    code = f"const m = await import({json.dumps(url)}); console.log(JSON.stringify({expression}));"
+    r = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=30,
+                       env=isolated(tmp_path, DEMO_VIDEO_PLUGIN=str(plugin)))
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+ANSWER_SCREEN = [
+    "❯ 방금 찾은 원인을 이 리포에서 고쳐 주세요.",
+    "",
+    "● Bash(uv run pytest -q)",
+    "  ⎿  185 passed, 3 skipped in 7.61s",
+    "",
+    "● 테스트가 통과했습니다. 이제 코드 에이전트만 다시 배포합니다.",
+    "",
+    "● Bash(uv run python scripts/deploy.py --only code_agent)",
+    "  ⎿  Runtime agenttelemetry_code_agent READY (243s)",
+    "",
+    "● 코드 에이전트의 도구를 search_code 하나로 바꿨습니다.",
+    "",
+    "  - 도구: read_file을 없앴습니다.",
+    "",
+    "✻ Cooked for 5m 24s · done 9:27 PM",
+    "",
+    "────────────────────────────────",
+    "❯ ",
+    "────────────────────────────────",
+    "  ⏵⏵ don't ask on (shift+tab to cycle)",
+]
+
+
+def test_last_answer_frames_claude_codes_last_text_up_to_the_row_above_the_end_line(tmp_path):
+    assert js(tmp_path, "claude.mjs", f"m.lastAnswer({json.dumps(ANSWER_SCREEN)})") == [10, 12]
+    # a tool's row (● Name(...)) is not an answer; a screen with no answer under the box gives null
+    tools_only = ANSWER_SCREEN[:10] + ANSWER_SCREEN[14:]
+    tools_only[5] = "● Read(agents/code_agent/code_tools.py)"
+    assert js(tmp_path, "claude.mjs", f"m.lastAnswer({json.dumps(tools_only)})") is None
+    assert js(tmp_path, "claude.mjs", "typeof m.answerRows") == "undefined"   # replaced, not kept beside it

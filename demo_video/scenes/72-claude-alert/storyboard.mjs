@@ -8,12 +8,12 @@
 // Shots (each with its rec.text): wide, alert_answer (Claude Code's answer: the
 // alert's name and threshold), status_row (the status line).
 import { term } from '../lib/plugin.mjs';
-import { startClaude, quitClaude, request, rows, bufferRows, lastRowWith } from '../lib/claude.mjs';
+import { startClaude, quitClaude, request, rows, bufferRows, lastRowWith, lastAnswer } from '../lib/claude.mjs';
 import { openShell, command, idle } from '../lib/shell.mjs';
 import { needState } from '../lib/state.mjs';
 import { kit } from '../lib/take.mjs';
 import { texts } from '../lib/texts.mjs';
-import { prompt } from '../50-claude/storyboard.mjs';
+import { prompt } from '../lib/copy.mjs';
 
 export const surfaces = ['shell'];
 
@@ -44,14 +44,9 @@ export default async function storyboard({ page, rec, option }) {
   const answer = all.slice(Math.max(0, from)).join('\n');
   const byScript = /scripts\/alert\.py create/.test(answer);
   rec.note('alert_done', { seconds: Math.round(seconds), how: byScript ? 'script' : 'plugin', continued });
-  // Claude Code's last answer: from its last text row (● not followed by a tool's name) to the row above the box
-  const r = await rows(page);
-  let box = r.length - 1;
-  while (box > 0 && !r[box].startsWith('❯')) box--;
-  let end = box - 1;
-  while (end > 0 && (!r[end].trim() || /^[\s─]*$/.test(r[end]) || /^✻ /.test(r[end].trim()))) end--;
-  let first = end;
-  while (first > 0 && !(/^● /.test(r[first]) && !/^● [A-Za-z_-]+\(/.test(r[first]))) first--;
+  const last = lastAnswer(await rows(page));
+  if (!last) throw new Error("Claude Code's last answer is not on the screen");
+  const [first, end] = last;
   await cam.lines('alert_answer', first, end, { pad: 20, kmax: 1.6 }, "Claude Code's answer: the alert");
   await rec.text('alert_answer');
   await cam.hold(9000);

@@ -9,24 +9,18 @@
 // Shots (each with its rec.text): wide, cause_table (the answer's table of spans), cause_answer (the answer below the
 // table: why it is slow), tests_line (the row that says the tests passed), ready_line (the row with READY), fix_answer
 // (Claude Code's last answer).
-import fs from 'node:fs';
-import path from 'node:path';
-import { startClaude, quitClaude, request, rows, bufferRows, scrollTo, scrollDown, lastTable, lastRowWith } from '../lib/claude.mjs';
+import { startClaude, quitClaude, request, rows, bufferRows, scrollTo, scrollDown, lastTable, lastRowWith, lastAnswer } from '../lib/claude.mjs';
 import { openShell } from '../lib/shell.mjs';
-import { OUT } from '../lib/session.mjs';
+import { prompt } from '../lib/copy.mjs';
 import { demoState, needState } from '../lib/state.mjs';
 import { kit } from '../lib/take.mjs';
 import { texts } from '../lib/texts.mjs';
 
 export const surfaces = ['shell'];
 
-const COPY = path.join(OUT, 'operator-pc', 'home', 'agent-telemetry-agentcore-omni-claude-code');
 const CAUSE_SECONDS = 300;
 const FONT = 22;               // 172 columns: Claude Code draws the answer's table as a table (at 100 it stacks it)
 const FIX_SECONDS = 900;
-
-/** A prompt of the working copy, as the file holds it (its last line end dropped: Enter sends it). */
-export const prompt = name => fs.readFileSync(path.join(COPY, 'prompts', name), 'utf8').replace(/\s+$/, '');
 
 /** The buffer row where the request that starts with `text` was sent (Claude Code shows it after its ❯). */
 const requestRow = (all, text) => lastRowWith(all, `❯ ${text.split('\n')[0].slice(0, 30)}`);
@@ -134,14 +128,9 @@ export default async function storyboard({ page, rec, option }) {
   rec.note('fix_asked');
   const { seconds } = await request(page, rec, cam, fix, { limitMs: FIX_SECONDS * 1000, watch });
   rec.note('fix_done', { seconds: Math.round(seconds) });
-  // Claude Code's last answer: from its last text row (● not followed by a tool's name) to the row above the box
-  const r = await rows(page);
-  let box = r.length - 1;
-  while (box > 0 && !r[box].startsWith('❯')) box--;
-  let end = box - 1;
-  while (end > 0 && (!r[end].trim() || /^[\s─]*$/.test(r[end]) || /^✻ /.test(r[end].trim()))) end--;
-  let first = end;
-  while (first > 0 && !(/^● /.test(r[first]) && !/^● [A-Za-z_-]+\(/.test(r[first]))) first--;
+  const last = lastAnswer(await rows(page));
+  if (!last) throw new Error("Claude Code's last answer is not on the screen");
+  const [first, end] = last;
   await cam.lines('fix_answer', first, end, { pad: 20, kmax: 1.6 }, "Claude Code's answer");
   await rec.text('fix_answer');
   await cam.hold(9000);
