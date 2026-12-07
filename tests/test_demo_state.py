@@ -28,3 +28,20 @@ def test_switch_and_status():
     assert demo_state.current() == "before"
     demo_state.WORKING.write_text(demo_state.WORKING.read_text() + "\n# edited\n")
     assert demo_state.current() == "modified"
+
+
+def test_without_the_reference_fix(tmp_path, monkeypatch):  # the rehearsal and recording copies remove demo/fix
+    monkeypatch.setitem(demo_state.STATES, "after", tmp_path / "missing/code_tools.py")
+    assert demo_state.current() == "before"
+    before_bytes = demo_state.WORKING.read_bytes()
+    with pytest.raises(FileNotFoundError, match="not in this copy"):
+        demo_state.switch("after")
+    assert demo_state.WORKING.read_bytes() == before_bytes
+    demo_state.WORKING.write_text("# edited\n")
+    assert demo_state.current() == "modified"
+    demo_state.switch("before")
+    assert demo_state.current() == "before"
+    monkeypatch.setattr(sys, "argv", ["demo_state.py", "after"])
+    with pytest.raises(SystemExit) as exit_info:
+        demo_state.main()
+    assert exit_info.value.code == 1

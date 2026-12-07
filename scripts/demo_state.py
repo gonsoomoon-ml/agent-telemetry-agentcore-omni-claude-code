@@ -18,12 +18,14 @@ def current() -> str:
     """"before" or "after" when the working file equals that copy byte for byte, else "modified"."""
     data = WORKING.read_bytes()
     for name, path in STATES.items():
-        if path.read_bytes() == data:
+        if path.exists() and path.read_bytes() == data:
             return name
     return "modified"
 
 
 def switch(to: str) -> None:
+    if not STATES[to].exists():
+        raise FileNotFoundError(f"the reference fix is not in this copy: {to} is not available")
     shutil.copyfile(STATES[to], WORKING)
 
 
@@ -32,7 +34,11 @@ def main() -> None:
     parser.add_argument("command", choices=["before", "after", "status"])
     args = parser.parse_args()
     if args.command != "status":
-        switch(args.command)
+        try:
+            switch(args.command)
+        except FileNotFoundError as error:
+            say(str(error))
+            sys.exit(1)
     say(current())
 
 
