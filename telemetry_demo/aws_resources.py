@@ -204,11 +204,14 @@ def _destroy_alert(state_: dict, deleted: list[str]) -> None:
     except (ClientError, BotoCoreError) as e:
         deleted.append(f"{ALERT_NOT_CHECKED} ({_error_kind(e)})")
         return
+    stored = "alert" in state_
     try:
         if omni.delete_alerts(state_, found):
             deleted.append(f"alert {config.ALERT_NAME}")
     except (ClientError, BotoCoreError) as e:
         raise RuntimeError(f"alert not deleted: {_error_kind(e)}") from None
+    if stored:  # a later step can fail: the state file must not name an alert that is gone
+        state.save(state_)
 
 
 def _destroy_runtimes(deleted: list[str]) -> None:

@@ -136,3 +136,15 @@ def test_destroy_stops_when_a_found_alert_cannot_be_deleted(fake_aws):  # noqa: 
     with pytest.raises(RuntimeError, match="^alert not deleted: ClientError AccessDeniedException$"):
         destroy({})
     assert fake_aws.left() == before and fake_aws.control.count("list_agent_runtimes") == 0
+
+
+def test_a_later_destroy_failure_leaves_no_deleted_alert_in_the_state_file(fake_aws):  # noqa: F811
+    st = {"bucket": "bucket"}; omni.create_alert(st, 20000, omni=fake_aws.omni); state.save(st)
+
+    def fail(**kw):
+        raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow down"}}, "ListAgentRuntimes")
+    fake_aws.control.list_agent_runtimes = fail
+    with pytest.raises(ClientError):
+        destroy(state.load())
+    assert fake_aws.omni.alerts == {} and state.load() == {"bucket": "bucket"}
+    assert state.STATE_PATH.stat().st_mode & 0o777 == 0o600
