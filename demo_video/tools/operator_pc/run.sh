@@ -13,10 +13,12 @@
 #                                                 working copy has no state file)
 #   demo_video/tools/operator_pc/run.sh term      ttyd on 127.0.0.1:7681: a shell in the working copy, prompt "운영자 $ "
 #   demo_video/tools/operator_pc/run.sh stop      stop ttyd
-#   demo_video/tools/operator_pc/run.sh forget    delete <out>/operator-pc
-# <out> is DEMO_VIDEO_OUT when set, else demo_video/out (git-ignored).
+#   demo_video/tools/operator_pc/run.sh forget    delete <out>/operator-pc (refused while a state file is there)
+# <out> is DEMO_VIDEO_OUT when set, else demo_video/out (git-ignored); made absolute, so that HOME and the trust entry
+# of the working copy are the paths Claude Code sees.
 # Every command in the operator's home runs with an environment made by env -i (operator_env): PATH, HOME=<the
-# operator's home>, LANG, TERM, PS1 and the paths of this PC's AWS files, nothing else. So the screen shows neither
+# operator's home>, LANG, TERM, PS1 and the paths of this PC's AWS files, nothing else: no AWS key is ever passed by
+# value (it would show in ttyd's command line, its log and env on screen), so run.sh stops when one is set. So the screen shows neither
 # this PC's user name nor its host name, and Claude Code reads only the operator's ~/.claude, never the recording
 # person's. The deploys, the state file and Claude Code's change all happen in the working copy; the repo itself
 # stays as it is.
@@ -29,9 +31,12 @@ case "$1" in
   *) echo "$USAGE"; exit 2 ;;
 esac
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo="$(cd "$here/../../.." && pwd)"
-out="${DEMO_VIDEO_OUT:-$repo/demo_video/out}/operator-pc"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+repo="$(cd "$here/../../.." && pwd -P)"
+base="${DEMO_VIDEO_OUT:-$repo/demo_video/out}"
+mkdir -p "$base"
+out="$(cd "$base" && pwd -P)/operator-pc"
+made="$out/copy-made"                     # written by make_copy as its last step (outside the copy: git status stays clean)
 home="$out/home"
 name=agent-telemetry-agentcore-omni-claude-code
 copy="$home/$name"
@@ -55,10 +60,19 @@ shown() {
 
 # The operator's environment, as the command prefix OP_ENV (env -i ...). PATH holds the folders of the tools the
 # terminal needs (claude and the node it runs on, uv and uvx, git, aws) and the system's. AWS credentials come from
-# this PC's files, passed by path (never copied); when they come from variables instead, those variables are passed.
-# The demo's own settings are passed only when the calling shell has them.
+# this PC's files, passed by path only (never copied, never by value); a profile name (AWS_PROFILE) may pass. The
+# demo's own settings are passed only when the calling shell has them.
 operator_env() {
-  local path="" tool dir var
+  local path="" tool dir var keys=()
+  for var in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
+    [ -z "${!var:-}" ] || keys+=("$var")
+  done
+  if [ "${#keys[@]}" -gt 0 ]; then
+    echo "${keys[*]} set in this shell: run.sh passes no AWS key by value (ttyd's command line, its log and env on" \
+      "screen would show it); the terminal uses the AWS files (AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE)." \
+      "Unset them and run again"
+    exit 1
+  fi
   for tool in claude node uv uvx git aws; do
     dir="$(dirname "$(command -v "$tool" 2>/dev/null || echo /)")"
     case ":$path:" in *":$dir:"*) ;; *) [ "$dir" = / ] || path="${path:+$path:}$dir" ;; esac
@@ -67,12 +81,11 @@ operator_env() {
   OP_ENV=(env -i "PATH=$path" "HOME=$home" LANG=C.UTF-8 TERM=xterm-256color "PS1=$prompt"
     "AWS_SHARED_CREDENTIALS_FILE=${AWS_SHARED_CREDENTIALS_FILE:-$HOME/.aws/credentials}"
     "AWS_CONFIG_FILE=${AWS_CONFIG_FILE:-$HOME/.aws/config}")
-  for var in AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN \
-             OMNI_SPACE_ID OMNI_PROFILE_ID DEMO_REGION DEMO_MODEL_ID; do
+  for var in AWS_PROFILE OMNI_SPACE_ID OMNI_PROFILE_ID DEMO_REGION DEMO_MODEL_ID; do
     [ -z "${!var:-}" ] || OP_ENV+=("$var=${!var}")
   done
 }
-operator_env
+case "$1" in prepare | fresh | check | term) operator_env ;; esac
 
 # A command in the working copy, in the operator's environment.
 in_copy() { (cd "$copy" && "${OP_ENV[@]}" "$@"); }
@@ -85,7 +98,25 @@ refuse_links() {
   done
 }
 
-ttyd_running() { [ -f "$out/ttyd.pid" ] && kill -0 "$(<"$out/ttyd.pid")" 2>/dev/null; }
+# The ttyd that term started: ttyd.pid names a live process whose command line is ttyd on this port (a pid reused
+# after a reboot names another program, which stop must never kill).
+ttyd_running() {
+  local pid args
+  [ -f "$out/ttyd.pid" ] || return 1
+  pid="$(<"$out/ttyd.pid")"
+  [[ "$pid" =~ ^[0-9]+$ ]] && [ -r "/proc/$pid/cmdline" ] || return 1
+  args="$(tr '\0' ' ' <"/proc/$pid/cmdline")"
+  [[ "$args" =~ ^([^ ]*/)?ttyd\  ]] && [[ "$args" == *" -p $port "* ]]
+}
+
+# Every state file under operator-pc (the working copy's, or one a failed fresh left in a carry folder), relative to
+# operator-pc: something may be deployed while there is one.
+state_files() {
+  local f
+  for f in "$copy/.demo-state.json" "$out"/carry.*/.demo-state.json; do
+    if [ -f "$f" ]; then echo "${f#"$out"/}"; fi
+  done
+}
 
 # The working copy, made again: a clone of the repo's current commit on a branch main, with no remote and no other
 # branch; demo/fix (the reference fix, when the repo has it) removed and that removal committed in the clone only, so
@@ -94,6 +125,7 @@ ttyd_running() { [ -f "$out/ttyd.pid" ] && kill -0 "$(<"$out/ttyd.pid")" 2>/dev/
 make_copy() {
   local head branch
   head="$(git -C "$repo" rev-parse HEAD)"
+  rm -f "$made"
   rm -rf "$copy"
   "${OP_ENV[@]}" git clone -q --no-hardlinks "$repo" "$copy"
   in_copy git checkout -q -B main "$head"
@@ -106,17 +138,16 @@ make_copy() {
     in_copy git -c user.name=operator -c user.email=operator@example.com \
       commit -q -m "demo: the reference fix (demo/fix) is not in the operator's copy"
   fi
-  in_copy uv sync --quiet 2>&1 | shown
+  in_copy uv sync --locked --quiet 2>&1 | shown
   [ -z "$(in_copy git status --porcelain)" ] || { echo "the working copy is not clean after make_copy"; exit 1; }
+  : >"$made"
 }
 
 plugin_listed() { in_copy claude plugin list 2>/dev/null | grep -q "$plugin"; }
 
 do_stop() {
-  if [ -f "$out/ttyd.pid" ]; then
-    kill "$(<"$out/ttyd.pid")" 2>/dev/null || true
-    rm -f "$out/ttyd.pid"
-  fi
+  if ttyd_running; then kill "$(<"$out/ttyd.pid")" 2>/dev/null || true; fi
+  rm -f "$out/ttyd.pid"
   echo "stopped: ttyd"
 }
 
@@ -125,8 +156,11 @@ case "$1" in
     refuse_links
     mkdir -p "$home"
     chmod 700 "$out" "$home"
-    if [ -d "$copy/.git" ] && [ -d "$copy/.venv" ]; then
+    if [ -f "$made" ] && [ -d "$copy/.git" ]; then
       echo "kept: the working copy $shown_copy"
+    elif [ -f "$copy/.demo-state.json" ]; then
+      echo "the working copy is not complete but holds .demo-state.json: run.sh fresh makes it again and carries it"
+      exit 1
     else
       make_copy
       echo "made: the working copy $shown_copy"
@@ -171,15 +205,19 @@ case "$1" in
     ! ttyd_running || { echo "ttyd is running in the working copy: run.sh stop first"; exit 1; }
     mkdir -p "$home"
     chmod 700 "$out" "$home"
-    # set aside while the copy is made again; kept (and named) if that fails
+    for old in "$out"/carry.*; do
+      [ ! -e "$old" ] || { echo "operator-pc/${old##*/} is left from a fresh that failed: move its files back into" \
+        "the working copy (.demo-state.json, site as build/site) or remove it, then run.sh fresh"; exit 1; }
+    done
+    # set aside while the copy is made again; kept (and named) if that fails, removed when empty
     carry="$(mktemp -d "$out/carry.XXXXXX")"
-    trap '[ -z "$(ls -A "$carry" 2>/dev/null)" ] || echo "kept aside: operator-pc/${carry##*/}"' EXIT
+    trap 'if [ -n "$(ls -A "$carry" 2>/dev/null)" ]; then echo "kept aside: operator-pc/${carry##*/}";
+      else rmdir "$carry" 2>/dev/null || true; fi' EXIT
     [ ! -e "$copy/.demo-state.json" ] || mv "$copy/.demo-state.json" "$carry/"
     [ ! -e "$copy/build/site" ] || mv "$copy/build/site" "$carry/site"
     make_copy
     [ ! -e "$carry/.demo-state.json" ] || mv "$carry/.demo-state.json" "$copy/"
     if [ -e "$carry/site" ]; then mkdir -p "$copy/build" && mv "$carry/site" "$copy/build/site"; fi
-    rmdir "$carry"
     echo "made again: the working copy $shown_copy (.demo-state.json and build/site carried over when there)"
     ;;
 
@@ -202,7 +240,11 @@ case "$1" in
       echo "failed: the plugin $plugin is not listed: run.sh prepare"
       failed=1
     fi
-    if [ ! -f "$copy/.demo-state.json" ]; then
+    aside="$(state_files | grep '^carry\.' || true)"
+    if [ -n "$aside" ]; then
+      echo "failed: the state file is in operator-pc/${aside%%$'\n'*}, left aside by a fresh that failed: move it back"
+      failed=1
+    elif [ ! -f "$copy/.demo-state.json" ]; then
       echo "skipped: nothing deployed"
     elif [ ! -f "$copy/$prompt_1" ]; then
       echo "failed: a state file but no $prompt_1 in the working copy (prompts/ arrives with the agents' merge)"
@@ -256,9 +298,10 @@ case "$1" in
 
   forget)
     refuse_links
-    if [ -f "$copy/.demo-state.json" ]; then
-      echo "the working copy holds .demo-state.json (something may be deployed): run destroy there first" \
-        "(it deletes the state file), then run.sh forget"
+    held="$(state_files)"
+    if [ -n "$held" ]; then
+      echo "operator-pc holds a state file (something may be deployed): ${held//$'\n'/, }. Run destroy in the" \
+        "working copy first (it deletes the state file; move a carried one back first), then run.sh forget"
       exit 1
     fi
     do_stop

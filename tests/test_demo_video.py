@@ -506,10 +506,12 @@ def test_the_figure_says_what_the_script_says():
 OPERATOR = VIDEO / "tools" / "operator_pc"
 
 
-def test_claude_code_calls_bedrock_in_another_region_and_cannot_run_aws():
+def test_claude_code_calls_bedrock_in_another_region_denies_the_aws_cli_and_reads_no_aws_folder():
     s = json.loads((REPO / "demo_video/tools/operator_pc/settings.json").read_text())
     assert s["env"]["CLAUDE_CODE_USE_BEDROCK"] == "1" and s["env"]["AWS_REGION"] == "us-east-1"
-    assert "Bash(aws:*)" in s["permissions"]["deny"] and "Bash(uv run:*)" in s["permissions"]["allow"]
+    allow, deny = s["permissions"]["allow"], s["permissions"]["deny"]
+    assert "Bash(aws:*)" in deny and "Bash(uv run pytest:*)" in allow
+    assert not {"Bash(uv run:*)", "Read", "Glob", "Grep"} & set(allow) and any(".aws" in rule for rule in deny)
     assert "dangerously" not in json.dumps(s).lower()
 
 
@@ -524,12 +526,14 @@ def test_operator_settings_hold_the_rehearsed_tools_and_the_brief_s_values():
     assert s["env"] == {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1",
                         "ANTHROPIC_MODEL": "us.anthropic.claude-sonnet-5-5", "DISABLE_AUTOUPDATER": "1",
                         "DISABLE_TELEMETRY": "1"}
-    for rule in ("Skill", "mcp__plugin_aws-core_aws-mcp", "Edit(./agents/**)", "Edit(./tests/**)", "Bash(uv run:*)",
-                 "Bash(git diff:*)", "Bash(git status:*)"):
-        assert rule in s["permissions"]["allow"], rule
+    assert s["permissions"]["allow"] == [
+        "Skill", "mcp__plugin_aws-core_aws-mcp", "Read(~/.claude/plugins/**)", "Edit(./agents/**)", "Edit(./tests/**)",
+        "Bash(uv run pytest:*)", "Bash(uv run python scripts/deploy.py:*)", "Bash(uv run python scripts/invoke.py:*)",
+        "Bash(git diff:*)", "Bash(git status:*)"]
     assert s["permissions"]["defaultMode"] == "default"          # asks for what is not allowed; not the automatic mode
-    assert set(s["permissions"]["deny"]) == {"Bash(aws:*)", "Edit(./.demo-state.json)", "Edit(./telemetry_demo/**)",
-                                             "Edit(./scripts/**)", "Edit(./CLAUDE.md)", "Edit(~/.claude/**)"}
+    assert set(s["permissions"]["deny"]) == {
+        "Bash(aws:*)", "Bash(uv run python scripts/destroy.py:*)", "Read(//**/.aws/**)", "Edit(./.demo-state.json)",
+        "Edit(./telemetry_demo/**)", "Edit(./scripts/**)", "Edit(./CLAUDE.md)", "Edit(~/.claude/**)"}
 
 
 def _fake_repo(tmp_path, with_fix: bool) -> Path:
@@ -541,6 +545,7 @@ def _fake_repo(tmp_path, with_fix: bool) -> Path:
     (repo / OPERATOR.relative_to(REPO) / "run.sh").chmod(0o755)
     (repo / ".gitignore").write_text(".venv/\nbuild/\n.demo-state.json\ndemo_video/out/\n")
     (repo / "README.md").write_text("demo\n")
+    (repo / "uv.lock").write_text("lock\n")
     if with_fix:
         (repo / "demo/fix").mkdir(parents=True); (repo / "demo/fix/tools.py").write_text("fixed = True\n")
     git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
@@ -553,7 +558,10 @@ def _fake_bin(tmp_path) -> Path:
     """Stand-ins for uv and claude: uv sync makes .venv; claude records what it sees and answers like the real one
     (an ARN with a 12-digit number in its answer, to see that check masks it)."""
     bin_ = tmp_path / "bin"; bin_.mkdir()
-    (bin_ / "uv").write_text('#!/bin/sh\n[ "$1" = sync ] && mkdir -p .venv\nexit 0\n')
+    # uv sync: rewrites a stale uv.lock unless --locked; fails (after making .venv) when the test asks it to
+    (bin_ / "uv").write_text('#!/bin/sh\n[ "$1" = sync ] || exit 0\nmkdir -p .venv\n'
+                             '[ ! -f "$HOME/../uv-fails" ] || exit 1\n'
+                             'case " $* " in *" --locked "*) ;; *) echo rewritten >> uv.lock ;; esac\n')
     (bin_ / "claude").write_text(
         '#!/bin/sh\n'
         'env | cut -d= -f1 | sort > "$HOME/../claude-env.txt"\n'
@@ -652,3 +660,86 @@ def test_prepare_answers_claude_s_first_start_questions_in_the_operator_s_own_cl
     assert r.returncode == 0 and "kept: ~/.claude.json" in r.stdout, r.stdout + r.stderr
     assert (home / ".claude.json").read_text() == before
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["operator-pc", "session"]
+
+
+def test_no_aws_key_variable_reaches_the_operator_s_environment(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    value = "not-a-real-secret-but-a-test-value"
+    for sub in ("prepare", "fresh", "check", "term"):
+        r = _operator_run(repo, tmp_path, sub, AWS_SECRET_ACCESS_KEY=value, AWS_SESSION_TOKEN=value)
+        assert r.returncode == 1, (sub, r.stdout + r.stderr)
+        assert "AWS_SECRET_ACCESS_KEY" in r.stdout and "AWS_SESSION_TOKEN" in r.stdout and "AWS files" in r.stdout, sub
+        assert value not in r.stdout + r.stderr
+    assert not (tmp_path / "out" / "operator-pc" / "claude-seen.txt").exists()
+    assert not (tmp_path / "out" / "operator-pc" / "home").exists()
+
+
+def test_a_relative_output_folder_still_gives_an_absolute_home_and_trust_entry(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    env = isolated(tmp_path, PATH=f"{_fake_bin_path(tmp_path)}:/usr/bin:/bin", DEMO_VIDEO_OUT="out")
+    r = subprocess.run([str(repo / OPERATOR.relative_to(REPO) / "run.sh"), "prepare"], capture_output=True, text=True,
+                       env=env, cwd=tmp_path, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    home = (tmp_path / "out" / "operator-pc" / "home").resolve()
+    copy_ = home / "agent-telemetry-agentcore-omni-claude-code"
+    assert list(json.loads((home / ".claude.json").read_text())["projects"]) == [str(copy_)]
+    assert f"HOME={home} " in (home.parent / "claude-seen.txt").read_text()
+
+
+def _carry_with_state(tmp_path) -> Path:
+    carry = tmp_path / "out" / "operator-pc" / "carry.Ab12Cd"
+    carry.mkdir(parents=True); (carry / ".demo-state.json").write_text('{"deployed": true}')
+    return carry
+
+
+def test_a_state_file_left_aside_by_a_failed_fresh_is_never_lost_or_overlooked(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    assert _operator_run(repo, tmp_path, "fresh").returncode == 0
+    carry = _carry_with_state(tmp_path)
+    r = _operator_run(repo, tmp_path, "forget")
+    assert r.returncode == 1 and (carry / ".demo-state.json").exists(), r.stdout
+    r = _operator_run(repo, tmp_path, "fresh")
+    assert r.returncode == 1 and "carry.Ab12Cd" in r.stdout and (carry / ".demo-state.json").exists(), r.stdout
+    r = _operator_run(repo, tmp_path, "check")
+    last = r.stdout.strip().splitlines()[-1]
+    assert r.returncode == 1 and last.startswith("failed:") and "carry.Ab12Cd" in last, r.stdout
+
+
+def test_prepare_never_rebuilds_a_copy_that_holds_a_state_file(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    assert _operator_run(repo, tmp_path, "fresh").returncode == 0
+    copy_ = _copy(tmp_path)
+    (copy_ / ".demo-state.json").write_text('{"deployed": true}')
+    subprocess.run(["rm", "-rf", str(copy_ / ".venv"), str(tmp_path / "out" / "operator-pc" / "copy-made")], check=True)
+    r = _operator_run(repo, tmp_path, "prepare")
+    assert r.returncode == 1 and "fresh" in r.stdout, r.stdout + r.stderr
+    assert (copy_ / ".demo-state.json").read_text() == '{"deployed": true}'
+
+
+def test_uv_sync_keeps_the_lock_and_a_copy_that_failed_is_made_again(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    r = _operator_run(repo, tmp_path, "fresh")
+    assert r.returncode == 0, r.stdout + r.stderr                   # uv sync --locked: uv.lock not rewritten
+    fails = tmp_path / "out" / "operator-pc" / "uv-fails"
+    fails.write_text("")
+    assert _operator_run(repo, tmp_path, "fresh").returncode != 0
+    fails.unlink()
+    r = _operator_run(repo, tmp_path, "prepare")
+    assert r.returncode == 0 and "made: the working copy" in r.stdout, r.stdout + r.stderr
+    r = _operator_run(repo, tmp_path, "prepare")
+    assert "kept: the working copy" in r.stdout, r.stdout
+
+
+def test_stop_and_forget_kill_only_their_own_ttyd(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    for sub in ("stop", "forget"):
+        other = subprocess.Popen(["sleep", "60"])
+        try:
+            (tmp_path / "out" / "operator-pc").mkdir(parents=True, exist_ok=True)
+            (tmp_path / "out" / "operator-pc" / "ttyd.pid").write_text(f"{other.pid}\n")
+            r = _operator_run(repo, tmp_path, sub)
+            assert r.returncode == 0, r.stdout + r.stderr
+            assert other.poll() is None, f"{sub} killed a process that is not its ttyd"
+            assert not (tmp_path / "out" / "operator-pc" / "ttyd.pid").exists()
+        finally:
+            other.kill(); other.wait()
