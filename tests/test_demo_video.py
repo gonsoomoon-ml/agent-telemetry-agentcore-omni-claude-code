@@ -3,6 +3,7 @@ texts follow the plugin's rules, the cards and chapters are the script's, the ar
 caption's numbers come from its take's screen, and the demo itself never depends on the video folder."""
 import copy
 import importlib.util
+import json
 import os
 import re
 import stat
@@ -224,7 +225,8 @@ def test_the_demo_does_not_depend_on_the_video_folder():
 
 # ------------------------------------------------------------------------------------- the take recorder
 
-PRIVATE_ENV = ("DEMO_VIDEO_OUT", "DEMO_PRIVATE_WORDS", "DEMO_PRIVATE_WORDS_FILE", "DEMO_VIDEO_PLUGIN", "PLAYWRIGHT_ROOT")
+PRIVATE_ENV = ("DEMO_VIDEO_OUT", "DEMO_PRIVATE_WORDS", "DEMO_PRIVATE_WORDS_FILE", "DEMO_VIDEO_PLUGIN", "PLAYWRIGHT_ROOT",
+               "OMNI_HOST")
 
 
 def isolated(tmp_path, **extra) -> dict:
@@ -360,6 +362,71 @@ def test_record_sh_works_only_in_its_output_folder_and_never_on_the_real_takes(t
     assert _listing(VIDEO / "out" / "raw") == real
 
 
+# A stand-in recorder: writes what record_demo.mjs writes for a take (camlog with --url and a page load of the
+# session's Omni origin, the two text files, a video and an error picture) and prints a page load, as the FAKE_*
+# variables say. All values are invented.
+FAKE_RECORDER = """
+import fs from 'node:fs';
+const a = process.argv, opt = n => a[a.indexOf(n) + 1], out = opt('--out'), name = opt('--name');
+const ok = process.env.FAKE_OK !== 'no', skip = process.env.FAKE_SKIP || '';
+const page = JSON.parse(fs.readFileSync(process.env.DEMO_VIDEO_OUT + '/session/state.json', 'utf8')).omni + '/home/';
+console.log(`[1.0s] load ${page} for 123456789012 (1234-5678-9012) someone-private`);
+fs.writeFileSync(`${out}/${name}.camlog.json`, JSON.stringify({ name, url: opt('--url'), ok, errors: [], duration_s: 2,
+  log: [{ t: 1, kind: 'load', url: page }, { t: 1.5, kind: 'shot', key: 'wide' }] }));
+if (!skip.includes('texts')) fs.writeFileSync(`${out}/${name}.texts.txt`, '== 1.5 wide\\nTotal traces 18\\n');
+if (!skip.includes('frametext')) fs.writeFileSync(`${out}/${name}.frametext.txt`, '== 1.5 wide\\nTotal traces 18\\n');
+fs.writeFileSync(`${out}/${name}.webm`, 'video');
+if (!ok) fs.writeFileSync(`${out}/${name}.error.png`, 'picture');
+process.exit(ok ? 0 : 1);
+"""
+FAKE_HOST, FAKE_ORIGIN = "omni-main.example.com", "https://someone-private.example.com"
+
+
+def private_take(tmp_path, **extra) -> dict:
+    """isolated() for a console or omni take that passes record.sh's checks with the stand-in recorder."""
+    env = isolated(tmp_path, **fake_tools(tmp_path), OMNI_HOST=FAKE_HOST, **extra)
+    (tmp_path / "plugin" / "record_demo.mjs").write_text(FAKE_RECORDER)
+    session = tmp_path / "out" / "session"
+    (session / "private-words.txt").write_text("someone-private\n123456789012\n1234-5678-9012\n")
+    (session / "state.json").write_text(json.dumps({"cookies": [], "origins": [], "omni": FAKE_ORIGIN}))
+    return env
+
+
+def run_take(take, tmp_path, **extra):
+    """record.sh <take> with the stand-in recorder, all under tmp_path."""
+    env = private_take(tmp_path, **extra)
+    return subprocess.run([str(SCENES / "record.sh"), take], capture_output=True, text=True, env=env, timeout=60)
+
+
+def test_a_take_writes_no_omni_host_or_private_value_to_its_camlog_or_its_output(tmp_path):
+    r = run_take("01-probe-omni", tmp_path)
+    camlog = (tmp_path / "out" / "raw" / "01-probe-omni.camlog.json").read_text()
+    assert r.returncode == 0, r.stdout
+    for value in (FAKE_HOST, "someone-private", "123456789012", "1234-5678-9012"):
+        assert value not in camlog and value not in r.stdout, value
+    assert "<omni>" in r.stdout and json.loads(camlog)["log"][0]["url"].startswith("https://<omni>")
+
+
+@pytest.mark.parametrize("take", ["00-probe-console", "01-probe-omni"])
+def test_a_failed_console_or_omni_take_keeps_no_video_and_no_error_picture(tmp_path, take):
+    r = run_take(take, tmp_path, FAKE_OK="no")
+    raw = tmp_path / "out" / "raw"
+    assert r.returncode == 1 and not list(raw.rglob("*.webm")) and not list(raw.rglob("*.error.png"))
+    assert f"deleted {take}.webm" in r.stdout
+
+
+@pytest.mark.parametrize("skip", ["texts", "frametext"])
+def test_a_console_take_without_one_of_its_text_files_fails(tmp_path, skip):
+    r = run_take("00-probe-console", tmp_path, FAKE_SKIP=skip)
+    assert r.returncode == 1 and f"no 00-probe-console.{skip}.txt" in r.stdout
+
+
+def test_a_console_take_with_both_text_files_clean_passes(tmp_path):
+    r = run_take("00-probe-console", tmp_path)
+    assert r.returncode == 0, r.stdout
+    assert (tmp_path / "out" / "raw" / "00-probe-console.webm").exists()
+
+
 def test_every_test_that_runs_record_sh_or_the_text_check_sets_the_output_folder():
     import ast
     source = Path(__file__).read_text()
@@ -368,7 +435,7 @@ def test_every_test_that_runs_record_sh_or_the_text_check_sets_the_output_folder
             continue
         body = ast.get_source_segment(source, node)
         if any(name in body for name in ('"record.sh"', '"check_texts.sh"', "check_texts.sh\"")):
-            assert "isolated(" in body, f"{node.name} runs a script that reads or writes demo_video/out without isolated()"
+            assert "isolated(" in body or "private_take(" in body, f"{node.name} runs a script that reads or writes demo_video/out without isolated()"
 
 
 def test_console_login_writes_a_600_file_and_prints_no_token(tmp_path, monkeypatch, capsys):

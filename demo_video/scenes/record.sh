@@ -9,13 +9,17 @@
 # ago, and at least one private word (the names lib/private.mjs hides: DEMO_PRIVATE_WORDS, comma-separated, or the
 # file DEMO_PRIVATE_WORDS_FILE, default demo_video/out/session/private-words.txt, mode 600, one word a line), so that
 # the text check can tell when the hiding failed; the words file also holds the account number (a line of 12 digits,
-# and its NNNN-NNNN-NNNN form). The recorder opens the first surface the storyboard names.
-# The take goes to demo_video/out/raw/<take>.webm with its camlog (<take>.camlog.json) and the text of the screen at
-# each shot and of every screen a Claude Code session showed (<take>.texts.txt); a take recorded before is moved to
-# demo_video/out/raw/old/ first. Then this prints the shots, the notes and any shot whose selector matched nothing,
-# and looks for an account number, an e-mail address, an access key ID or a private word in the texts
-# (lib/check_texts.sh, which prints only the line numbers and kinds). Exit 0 when
-# the storyboard ended well, nothing was missing and nothing was found; else 1.
+# and its NNNN-NNNN-NNNN form). The recorder opens the first surface the storyboard names (for omni a placeholder URL:
+# the storyboard opens the session's own Omni origin, and no host reaches the camlog).
+# The take goes to demo_video/out/raw/<take>.webm with its camlog (<take>.camlog.json), the text of the screen at each
+# shot and of every screen a Claude Code session showed (<take>.texts.txt) and the recorder's text of every frame it
+# kept (<take>.frametext.txt); a take recorded before is moved to demo_video/out/raw/old/ first. What the recorder
+# prints and its camlog are masked: the Omni hosts, 12-digit numbers, NNNN-NNNN-NNNN and the private words. Then this
+# prints the shots, the notes and any shot whose selector matched nothing, and looks for an account number, an e-mail
+# address, an access key ID or a private word in both text files (lib/check_texts.sh, which prints only the line
+# numbers and kinds); a console or omni take without one of them fails. Exit 0 when the storyboard ended well, nothing
+# was missing and nothing was found; else 1, and a console or omni take that fails keeps no video and no error picture
+# (they may show a sign-in page with the account number).
 # Everything it reads and writes under demo_video/out/ (raw/, session/) is under DEMO_VIDEO_OUT when that is set
 # (the tests point it at a temporary folder); the messages name the default paths.
 # Needs DEMO_VIDEO_PLUGIN (the plugin's scripts folder) and PLAYWRIGHT_ROOT (a folder with node_modules/playwright).
@@ -76,41 +80,69 @@ for s in "${surfaces[@]}"; do
       fi
       if [ "$s" = omni ]; then
         [ -n "${OMNI_HOST:-}" ] || { echo "OMNI_HOST must name the CloudWatch Omni host for the surface 'omni'"; exit 2; }
-        case "$OMNI_HOST" in http://*|https://*) url[omni]="$OMNI_HOST" ;; *) url[omni]="https://$OMNI_HOST" ;; esac
+        # the recorder only writes --url into the camlog (the storyboard opens the session's own Omni origin): a
+        # placeholder, so the host is in no file
+        url[omni]=https://omni.invalid
       fi ;;
     *) echo "$take/storyboard.mjs names an unknown surface '$s' (shell, console, omni)"; exit 2 ;;
   esac
 done
+private=false
+for s in "${surfaces[@]}"; do [ "$s" = shell ] || private=true; done
 
 raw="$out/raw"
 mkdir -p "$raw"
 if [ -e "$raw/$take.webm" ]; then
   mkdir -p "$raw/old"
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  for f in "$raw/$take".webm "$raw/$take".camlog.json "$raw/$take".texts.txt "$raw/$take".error.png; do
-    [ -e "$f" ] && mv "$f" "$raw/old/$(basename "$f" | sed "s/^$take/$take-$stamp/")"
+  for ext in webm camlog.json texts.txt frametext.txt error.png; do
+    [ -e "$raw/$take.$ext" ] && mv "$raw/$take.$ext" "$raw/old/$take-$stamp.$ext"
   done
   echo "the take recorded before is in demo_video/out/raw/old/ ($take-$stamp.*)"
 fi
 
-# the recorder logs every page it loads: the Omni hosts (OMNI_HOST and the endpoint the saved session signed in to)
-# and any 12-digit number are masked in what it prints
+# One mask for what the recorder prints and for the camlog it writes (which logs every page it loads): the Omni hosts
+# (OMNI_HOST and the endpoint the saved session signed in to), 12-digit numbers, NNNN-NNNN-NNNN and the private words.
 hosts="$(printf '%s' "${OMNI_HOST:-}" | sed -E 's#^[a-z]+://##; s#/.*$##')"
 [ ! -f "$session" ] || hosts="$hosts $(jq -r '.omni // empty' "$session" | sed -E 's#^[a-z]+://##; s#/.*$##')"
+mask() {
+  DEMO_MASK_HOSTS="$hosts" DEMO_MASK_WORDS_FILE="$words_file" perl -pe 'BEGIN {
+      @h = grep { length } split " ", $ENV{DEMO_MASK_HOSTS};
+      @w = grep { length } map { s/^\s+|\s+$//gr } split /,/, ($ENV{DEMO_PRIVATE_WORDS} // "");
+      if (open my $f, "<", $ENV{DEMO_MASK_WORDS_FILE}) { push @w, grep { length } map { s/^\s+|\s+$//gr } <$f> }
+      @w = sort { length $b <=> length $a } @w }
+    for my $h (@h) { s/\Q$h\E/<omni>/gi }
+    for my $w (@w) { s/\Q$w\E/<private>/gi }
+    s/(?<![0-9])[0-9]{12}(?![0-9])/<12 digits>/g; s/(?<![0-9])[0-9]{4}-[0-9]{4}-[0-9]{4}(?![0-9])/<account>/g'
+}
 status=0
 node "$plugin/record_demo.mjs" --url "${url[${surfaces[0]}]}" --storyboard "$here/$take/storyboard.mjs" --name "$take" \
-  --out "$raw" --max-seconds "$max" --playwright-root "$PLAYWRIGHT_ROOT" --lang "$lang" 2>&1 |
-  DEMO_MASK_HOSTS="$hosts" perl -pe 'BEGIN { @h = grep { length } split " ", $ENV{DEMO_MASK_HOSTS} }
-    for my $h (@h) { s/\Q$h\E/<omni>/gi } s/(?<![0-9])[0-9]{12}(?![0-9])/<12 digits>/g' || status=$?
+  --out "$raw" --max-seconds "$max" --playwright-root "$PLAYWRIGHT_ROOT" --lang "$lang" 2>&1 | mask || status=$?
 
 camlog="$raw/$take.camlog.json"
-[ -f "$camlog" ] || { echo "no camlog: the recorder did not finish"; exit 1; }
-echo "== $take: $(jq -r '"\(.duration_s | floor) s, ok \(.ok), page errors \(.errors | length)"' "$camlog")"
-jq -r '.log[] | if .kind == "shot" then "\(.t)\tshot \(.key)\(if .label then "\t" + .label else "" end)\(if .missing then "\tMISSING: the selector matched nothing" else "" end)"
-               else "\(.t)\t\(.kind)\(if .message then "\t" + .message else "" end)" end' "$camlog"
-missing="$(jq -r '[.log[] | select(.missing) | .key] | join(" ")' "$camlog")"
-[ -z "$missing" ] || { echo "missing: $missing"; status=1; }
-texts="$raw/$take.texts.txt"
-[ ! -f "$texts" ] || "$here/lib/check_texts.sh" "$texts" || status=1
-[ "$(jq -r .ok "$camlog")" = true ] || status=1
+if [ -f "$camlog" ]; then
+  mask <"$camlog" >"$camlog.masked" && mv "$camlog.masked" "$camlog"
+  echo "== $take: $(jq -r '"\(.duration_s | floor) s, ok \(.ok), page errors \(.errors | length)"' "$camlog")"
+  jq -r '.log[] | if .kind == "shot" then "\(.t)\tshot \(.key)\(if .label then "\t" + .label else "" end)\(if .missing then "\tMISSING: the selector matched nothing" else "" end)"
+                 else "\(.t)\t\(.kind)\(if .message then "\t" + .message else "" end)" end' "$camlog"
+  missing="$(jq -r '[.log[] | select(.missing) | .key] | join(" ")' "$camlog")"
+  [ -z "$missing" ] || { echo "missing: $missing"; status=1; }
+  [ "$(jq -r .ok "$camlog")" = true ] || status=1
+else
+  echo "no camlog: the recorder did not finish"; status=1
+fi
+# the text check: the storyboard's texts (one per shot and every Claude Code screen) and the recorder's frame text;
+# a console or Omni take needs both
+for kind in texts frametext; do
+  f="$raw/$take.$kind.txt"
+  if [ -f "$f" ]; then "$here/lib/check_texts.sh" "$f" || status=1
+  elif $private; then echo "no $take.$kind.txt: a console or Omni take is not checked without it"; status=1
+  fi
+done
+# a console or Omni take that did not end well may have filmed a sign-in page (Omni's shows the account number)
+if $private && [ "$status" -ne 0 ]; then
+  for ext in webm error.png; do
+    [ -e "$raw/$take.$ext" ] && rm -f "$raw/$take.$ext" && echo "deleted $take.$ext: a failed console or Omni take is not kept"
+  done
+fi
 exit "$status"

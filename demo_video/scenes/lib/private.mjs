@@ -3,7 +3,8 @@
 //   await openPrivately(page, 'console', CONSOLE.models);   // or (page, 'omni'): Omni's home
 //   await rec.install();
 // The console's top bar (header#awsc-nav-header) holds the account tile (the owner's name, the account number, the
-// role and session) and the three steps of the console's tour; Omni's sidebar, expanded, and its space selector show
+// role and session) and the three steps of the console's tour; Omni's sidebar, expanded (hidden whole until it is
+// collapsed), and its space selector show
 // the space name, which holds the account number. They are hidden with `visibility: hidden` (the layout stays as it
 // is) by a style put into every document of the page before the page's own scripts run, so no frame of the raw take
 // shows them either. The selectors are an element id and data-testid attributes, which the apps keep for their own
@@ -25,7 +26,9 @@ const COLLAPSE = '[data-testid="sidebar-collapse-button"]';
 const SPACE = '[data-testid="space-switcher-trigger"]';
 // an element and everything in it (a descendant may set its own visibility: visible)
 const hidden = selectors => selectors.map(s => `${s}, ${s} *`).join(', ') + ' { visibility: hidden !important; }';
-const CSS = { console: hidden([TOP_BAR]), omni: hidden([SPACE]) };
+// Omni: the expanded sidebar as a whole (recent threads, the space selector with the space name, the account menu),
+// blank from the first frame until it is collapsed, and the space selector of the collapsed rail
+const CSS = { console: hidden([TOP_BAR]), omni: hidden([EXPANDED, SPACE]) };
 const STYLE_ID = '__demo-private';
 const WORDS_FILE = process.env.DEMO_PRIVATE_WORDS_FILE
   || path.join(OUT, 'session', 'private-words.txt');
@@ -52,6 +55,11 @@ async function hideFromTheStart(page, css) {
 /** Whether an element matching `selector` is drawn (visibility counted); false when none matches. */
 const drawn = (page, selector) => page.evaluate(sel => [...document.querySelectorAll(sel)].some(e =>
   e.checkVisibility({ visibilityProperty: true, opacityProperty: true })), selector);
+
+/** Whether an element matching `selector` takes room on the page (drawn or hidden by visibility). */
+const laidOut = (page, selector) => page.evaluate(sel => [...document.querySelectorAll(sel)].some(e => {
+  const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1;
+}), selector);
 
 /** Hide the console's top bar and close the console's tour ("Service menu", then two more steps). */
 export async function hideConsoleChrome(page) {
@@ -82,11 +90,14 @@ export async function collapseOmniSidebar(page) {
   await page.waitForSelector(SIDEBAR, { state: 'attached', timeout: 30000 }).catch(() => {
     throw new Error(`Omni shows no sidebar (${SIDEBAR}): its page has changed, see lib/private.mjs`);
   });
-  if (await drawn(page, EXPANDED)) {
-    await page.locator(COLLAPSE).first().click({ timeout: 5000 }).catch(() => {});
+  // the expanded sidebar is laid out but blank (hidden by the style): collapse it through the DOM, as its button is
+  // hidden too
+  if (await laidOut(page, EXPANDED)) {
+    await page.evaluate(sel => document.querySelector(sel)?.click(), `${EXPANDED} ${COLLAPSE}, ${COLLAPSE}`);
     await page.waitForTimeout(800);
   }
-  if (await drawn(page, EXPANDED)) throw new Error("Omni's sidebar did not collapse (lib/private.mjs)");
+  if (await laidOut(page, EXPANDED)) throw new Error("Omni's sidebar did not collapse (lib/private.mjs)");
+  if (await drawn(page, EXPANDED)) throw new Error("Omni's expanded sidebar is not hidden (lib/private.mjs)");
   if (await drawn(page, SPACE)) throw new Error("Omni's space selector is not hidden (lib/private.mjs)");
 }
 
