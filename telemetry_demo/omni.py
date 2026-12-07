@@ -149,13 +149,13 @@ def space_and_profile(omni=None) -> tuple[str, str]:
 
 def alert_request(space_id: str, profile_id: str, threshold: int) -> dict:
     """The CreateAlert arguments: critical when one code agent run in the last 10 minutes read more input tokens
-    than `threshold`. No notification channel."""
+    than `threshold`; no run in the window gives 0, so OK. No notification channel."""
     return {"spaceId": space_id, "profileId": profile_id, "name": config.ALERT_NAME,
             "description": "Input tokens of one code agent run are above the threshold",
             "notificationsEnabled": False,
             "rule": {"telemetryRule": {
                 "query": {"language": "SQL", "expression":
-                    "SELECT MAX(CAST(attributes['gen_ai.usage.input_tokens'] AS DOUBLE)) AS max_input_tokens "
+                    "SELECT COALESCE(MAX(CAST(attributes['gen_ai.usage.input_tokens'] AS DOUBLE)), 0) AS max_input_tokens "
                     "FROM traces.default WHERE `@timestamp` BETWEEN NOW() - INTERVAL '10 MINUTE' AND NOW() "
                     "AND name = 'invoke_agent code_agent'"},
                 "condition": {"thresholdMode": "FIELD_VALUE", "thresholdField": "max_input_tokens",

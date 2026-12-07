@@ -21,6 +21,9 @@ def test_alert_request():
     assert (r["spaceId"], r["profileId"]) == ("space-1", "profile-1")
     assert "`@timestamp` BETWEEN NOW() - INTERVAL '10 MINUTE' AND NOW()" in rule["query"]["expression"]
     assert "name = 'invoke_agent code_agent'" in rule["query"]["expression"] and rule["query"]["language"] == "SQL"
+    # An empty window gives 0, not an empty value that would read as CRITICAL.
+    assert ("SELECT COALESCE(MAX(CAST(attributes['gen_ai.usage.input_tokens'] AS DOUBLE)), 0) AS max_input_tokens "
+            in rule["query"]["expression"])
     assert rule["condition"] == {"thresholdMode": "FIELD_VALUE", "thresholdField": "max_input_tokens",
                                  "comparator": "GT", "criticalThreshold": 20000.0}
     assert rule["evaluation"] == {"intervalSeconds": 300} and rule["noData"] == {"treatAs": "OK"}
