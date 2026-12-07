@@ -9,7 +9,7 @@ import doc_tools
 
 def run(prompt: str, session_id: str) -> dict:
     seen: dict = {}
-    model = BedrockModel(model_id=os.environ["MODEL_ID"], region_name=os.environ["DEMO_REGION"], max_tokens=800)
+    model = BedrockModel(model_id=os.environ["MODEL_ID"], region_name=os.environ["DEMO_REGION"], max_tokens=2000)
     agent = Agent(name="doc_agent", model=model,
                   tools=[tool(doc_tools.lookup_spec), tool(doc_tools.make_ask_code_agent(session_id, seen))],
                   system_prompt=doc_tools.SYSTEM_PROMPT, callback_handler=None)

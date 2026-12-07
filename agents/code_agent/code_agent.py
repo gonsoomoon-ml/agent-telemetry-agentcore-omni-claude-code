@@ -14,7 +14,7 @@ Write plain text without markdown. Answer only with what your tool showed you.""
 
 
 def run(prompt: str) -> dict:
-    model = BedrockModel(model_id=os.environ["MODEL_ID"], region_name=os.environ["DEMO_REGION"], max_tokens=800)
+    model = BedrockModel(model_id=os.environ["MODEL_ID"], region_name=os.environ["DEMO_REGION"], max_tokens=2000)
     agent = Agent(name="code_agent", model=model, tools=code_tools.TOOLS,
                   system_prompt=ROLE_PROMPT + "\n\n" + code_tools.SYSTEM_PROMPT,
                   callback_handler=None)
