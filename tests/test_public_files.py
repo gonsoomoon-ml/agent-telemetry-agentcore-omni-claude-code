@@ -21,7 +21,7 @@ def png_size(path: Path) -> tuple[int, int]:
 
 def commands(text: str) -> list[str]:
     """Lines inside fenced blocks, without comment lines and without anything after " #". A block drawn with
-    box characters is a figure, not commands; a quoted argument (the question asked) is in the README's language."""
+    box characters is a figure, not commands."""
     out, block, inside = [], [], False
     for line in text.splitlines():
         if line.strip().startswith("```"):
@@ -32,7 +32,7 @@ def commands(text: str) -> list[str]:
         if inside:
             line = line.split(" #")[0].strip()
             if line and not line.startswith("#"):
-                block.append(re.sub(r'"[^"]*"', '"…"', line))
+                block.append(line)
     return out
 
 
@@ -43,9 +43,11 @@ def test_both_readmes_have_the_same_shape():
     assert len(commands(ko)) >= 15                         # the commands were found, not two empty lists
 
 
-def test_english_readme_keeps_korean_to_the_language_row():
+def test_english_readme_keeps_korean_to_the_language_row_and_the_local_question():
     korean = [l for l in EN.read_text().splitlines() if re.search("[가-힣]", l)]
-    assert len(korean) == 1 and korean[0].startswith("[한국어](README.md) | English")      # the row grows when addresses are set
+    assert len(korean) == 2
+    assert korean[0].startswith("[한국어](README.md) | English")      # the row grows when addresses are set
+    assert korean[1].startswith("uv run python scripts/run_local.py code ")      # the demo's Korean question, as verified
 
 
 def test_both_readmes_say_the_measured_medians():

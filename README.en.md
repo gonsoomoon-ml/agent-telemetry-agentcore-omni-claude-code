@@ -68,11 +68,12 @@ set -a; source .env; set +a
 
 ## Try it locally first
 
-This runs the code agent on your computer against the real model. It creates nothing in AWS, but the model calls cost money.
+This runs the code agent on your computer against the real model. It creates nothing in AWS, but the model calls cost money. The demo's questions, the agents' prompts and the sample documents are in Korean, so the question below is kept as it is, and the agent answers in Korean.
 
 ```bash
 uv sync
-uv run python scripts/run_local.py code "In our code, which constant sets the default number of HARQ processes in config/harq_params.h?"
+# "In our code, which constant sets the default number of HARQ processes in config/harq_params.h?"
+uv run python scripts/run_local.py code "우리 코드의 config/harq_params.h에서 HARQ 프로세스 수의 기본값은 어떤 상수로 정해져 있습니까?"
 ```
 
 ## Command order
