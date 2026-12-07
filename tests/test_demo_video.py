@@ -1,0 +1,246 @@
+"""The demo video's build script (demo_video/scripts/build.py) and take recorder (demo_video/scenes/record.sh): the
+texts follow the plugin's rules, the cards and chapters are the script's, the architecture figures sit in the reel, a
+caption's numbers come from its take's screen, and the demo itself never depends on the video folder."""
+import copy
+import importlib.util
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+VIDEO = REPO / "demo_video"
+BUILD = VIDEO / "scripts" / "build.py"
+SCENES = VIDEO / "scenes"
+OK = "에이전트가 질문에 답합니다"                         # a caption that keeps every rule
+
+
+def _load():
+    """demo_video/scripts/build.py as a module (it is a script, not a package)."""
+    spec = importlib.util.spec_from_file_location("demo_video_build", BUILD)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+build = _load()
+
+
+def spec_with_one_caption(take: str, text: str, n: int = 1) -> dict:
+    """The build's SPEC with one piece of `take` that carries `text` as its caption, `n` times."""
+    spec = copy.deepcopy(build.SPEC)
+    spec["clips"][take] = [build.piece(take, 0.0, 10.0, ko=[build.beat("shot:wide", text)] * n)]
+    return spec
+
+
+def _refused(spec, tmp_path):
+    """The build stops before it writes anything (exit 2)."""
+    with pytest.raises(SystemExit) as stop:
+        build.run(spec, lang="ko", out=tmp_path / "out", check_only=True)
+    assert stop.value.code == 2
+    assert not (tmp_path / "out").exists()
+
+
+# ------------------------------------------------------------------------------------- the rules of every text
+
+def test_a_caption_over_45_characters_stops_the_build(tmp_path, capsys):
+    text = "에이전트를 Runtime에 올리기만 하면 질문마다 실행 기록이 남고 그 기록을 콘솔에서 바로 봅니다"
+    assert len(text) > 45
+    _refused(spec_with_one_caption("10-run", text), tmp_path)
+    err = capsys.readouterr().err
+    assert text in err and "45" in err
+    build.run(spec_with_one_caption("10-run", OK), lang="ko", out=tmp_path / "ok", check_only=True)
+    assert (tmp_path / "ok" / "scripts" / "ko" / "10-run.1.json").exists()
+
+
+def test_a_caption_anchored_to_raw_seconds_stops_the_build(tmp_path, capsys):
+    spec = spec_with_one_caption("10-run", OK)
+    spec["clips"]["10-run"][0]["beats"]["ko"][0]["at"] = 12.5
+    _refused(spec, tmp_path)
+    err = capsys.readouterr().err
+    assert OK in err and "raw seconds" in err
+
+
+@pytest.mark.parametrize("bad", ["—", "·", "→"])
+def test_a_caption_with_a_middle_dot_dash_or_arrow_stops_the_build(tmp_path, capsys, bad):
+    text = f"질문이 들어오면 {bad} 에이전트가 답합니다"
+    _refused(spec_with_one_caption("10-run", text), tmp_path)
+    assert text in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("text", ["에이전트가 질문에 답", "에이전트가 질문에 답한다", "에이전트가 답합니다. 그리고 끝납니다",
+                                  "에이전트가 답할까요?"])
+def test_a_caption_that_is_not_hamnida_style_stops_the_build(tmp_path, capsys, text):
+    _refused(spec_with_one_caption("10-run", text), tmp_path)
+    assert text in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("text", ["4배속으로 배포가 끝납니다", "배포를 4x로 빠르게 봅니다", "이 녹화에서는 배포를 다시 하지 않았습니다"])
+def test_a_caption_with_a_speed_label_or_a_recording_note_stops_the_build(tmp_path, capsys, text):
+    _refused(spec_with_one_caption("10-run", text), tmp_path)
+    assert text in capsys.readouterr().err
+
+
+def test_a_size_is_not_a_speed_label(tmp_path):
+    build.run(spec_with_one_caption("10-run", "화면은 1920 x 1080 크기입니다"), lang="ko", out=tmp_path / "ok",
+              check_only=True)
+
+
+def test_a_chapter_over_its_caption_budget_stops_the_build(tmp_path, capsys):
+    # 1. 실행 may carry five captions; a sixth is refused, and so is a sixth of 5. 확인 spread over its takes
+    build.run(spec_with_one_caption("10-run", OK, n=5), lang="ko", out=tmp_path / "ok", check_only=True)
+    _refused(spec_with_one_caption("10-run", OK, n=6), tmp_path)
+    assert "1. 실행" in capsys.readouterr().err
+    spec = spec_with_one_caption("70-rerun", OK, n=4)
+    spec["clips"]["72-claude-alert"] = [build.piece("72-claude-alert", 0.0, 10.0, ko=[build.beat("shot:wide", OK)] * 5)]
+    _refused(spec, tmp_path)
+    assert "5. 확인: 9 captions" in capsys.readouterr().err
+
+
+def test_a_key_the_build_does_not_know_on_a_caption_or_a_card_stops_the_build(tmp_path, capsys):
+    spec = spec_with_one_caption("10-run", OK)
+    spec["clips"]["10-run"][0]["beats"]["ko"][0]["durr"] = 3
+    assert [p for p in build.problems(spec, "ko") if "'durr'" in p] == build.problems(spec, "ko") != []
+    _refused(spec, tmp_path)
+    assert "the key 'durr'" in capsys.readouterr().err
+    spec = copy.deepcopy(build.SPEC)
+    spec["cards"]["ko"]["card-closing"]["sya"] = "끝입니다"
+    assert len(build.problems(spec, "ko")) == 1 and "'sya'" in build.problems(spec, "ko")[0]
+
+
+def test_a_reel_that_names_something_undefined_stops_the_build(tmp_path, capsys):
+    spec = copy.deepcopy(build.SPEC)
+    spec["reels"] = {"main": [*build.REELS["main"], "99-nowhere"]}
+    _refused(spec, tmp_path)
+    assert "99-nowhere" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------------- this video's script
+
+def test_chapters_and_budget():
+    assert build.BUDGET == {0: 3, 1: 5, 2: 6, 3: 12, 4: 14, 5: 8}
+    assert [build.chapter(t) for t in ("10-run", "20-console", "30-omni-find", "40-omni-trace", "50-claude",
+                                       "70-rerun", "71-omni-compare", "72-claude-alert")] == [1, 2, 3, 3, 4, 5, 5, 5]
+
+
+def test_cards_are_the_script():
+    cards = build.SPEC["cards"]["ko"]
+    assert cards["card-intro"]["title"] == "에이전트 텔레메트리"
+    assert cards["card-intro"]["rows"] == ["AgentCore Runtime에 올립니다", "CloudWatch Omni로 찾습니다", "Claude Code로 고칩니다"]
+    assert cards["card-closing"]["title"] == "여러분의 에이전트 하나로 PoC를 시작합니다"
+    assert build.FIGURES["fig-ch3"]["ko"]["title"] == "느린 질문 하나를 끝까지 따라갑니다"
+    assert build.problems(build.SPEC, "ko") == []
+
+
+def test_the_architecture_is_in_the_reel_as_steps_and_chapter_pictures():
+    reel = build.REELS["main"]
+    assert reel[:3] == ["card-intro", "fig-intro", "fig-ch1"] and reel[-1] == "card-closing"
+    assert [n for n in reel if n.startswith("fig-ch")] == [f"fig-ch{i}" for i in range(1, 6)]
+    steps = build.figure_segments("fig-intro", "ko", voiced=False)[0]["steps"]
+    assert [Path(p).name for p in steps] == [f"architecture-f{i}-ko.png" for i in (1, 2, 3)]
+    assert Path(build.figure_segments("fig-ch2", "ko", voiced=False)[0]["image"]).name == "chapter-2-f2-ko.png"
+
+
+def test_a_figure_segment_has_the_plugins_shape_and_its_voices_only_in_the_voiced_build():
+    intro, = build.figure_segments("fig-intro", "ko", voiced=False)
+    assert set(intro) == {"steps", "seconds", "dissolve"} and (intro["seconds"], intro["dissolve"]) == (4, 0.25)
+    voiced, = build.figure_segments("fig-intro", "ko", voiced=True)
+    assert voiced["voices"] == [f"voice/ko/fig-intro.{i}.mp3" for i in (1, 2, 3)] and voiced["voice_at"] == 0.3
+    ch1, = build.figure_segments("fig-ch1", "ko", voiced=False)
+    assert set(ch1) == {"image", "seconds"} and ch1["seconds"] == 3
+    figures = copy.deepcopy(build.FIGURES)
+    figures["fig-ch1"]["ko"]["say"] = "일장은 실행입니다."
+    said, = build.figure_segments("fig-ch1", "ko", voiced=True, figures=figures)
+    assert said["voice"] == "voice/ko/fig-ch1.mp3"
+    # the main reel's manifest puts the figure's segment where the reel names it
+    segments = build.reel_manifest(build.SPEC, "main", "ko")["segments"]
+    assert segments[0] == {"file": "cards/ko/card-intro.mp4"} and segments[1] == intro and segments[2] == ch1
+
+
+def test_a_figure_text_follows_the_caption_rules():
+    spec = copy.deepcopy(build.SPEC); figures = copy.deepcopy(build.FIGURES)
+    figures["fig-ch1"]["ko"]["title"] = "가" * 46
+    assert len(build.problems(spec, "ko", figures=figures)) == 1
+
+
+def test_a_number_the_take_did_not_show_stops_the_build():
+    spec = spec_with_one_caption("40-omni-trace", "코드 에이전트 호출이 47초 중 40초를 씁니다")
+    assert build.number_problems(spec, "ko", {"40-omni-trace": "Duration 47.2 s ... 40.1 s"}) == []
+    assert len(build.number_problems(spec, "ko", {"40-omni-trace": "Duration 26.5 s ... 15.4 s"})) == 1
+    # a number with a thousands separator is one number; a take without its screen's text shows no number
+    spec = spec_with_one_caption("20-console", "코드 에이전트가 1,234 토큰을 씁니다")
+    assert build.number_problems(spec, "ko", {"20-console": "Tokens 1,234"}) == []
+    assert len(build.number_problems(spec, "ko", {})) == 1
+
+
+def test_the_check_writes_the_script_files_and_prints_the_reels_length(tmp_path):
+    r = subprocess.run([sys.executable, str(BUILD), "--check", "--out", str(tmp_path / "out")],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "reels: main " in r.stdout
+    assert (tmp_path / "out" / "reels" / "agent-telemetry-main-ko.json").exists()
+    assert (tmp_path / "out" / "cards" / "ko" / "cards.json").exists()
+    r = subprocess.run([sys.executable, str(BUILD), "--voice", "--check", "--out", str(tmp_path / "out")],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / "out" / "reels" / "agent-telemetry-main-ko-voice.json").exists()
+
+
+def test_a_build_without_the_figures_pictures_stops_in_one_line(tmp_path, monkeypatch, capsys):
+    plugin = tmp_path / "plugin"
+    plugin.mkdir()
+    for f in ("edit_demo.py", "make_cards.py"):
+        (plugin / f).write_text("raise SystemExit(9)\n")
+    monkeypatch.setenv("DEMO_VIDEO_PLUGIN", str(plugin))
+    monkeypatch.setattr(build, "ASSETS", tmp_path / "assets")
+    with pytest.raises(SystemExit) as stop:
+        build.run(build.SPEC, lang="ko", out=tmp_path / "out")
+    err = capsys.readouterr().err
+    assert stop.value.code == 1 and len(err.strip().splitlines()) == 1
+    assert "architecture-f1-ko.png" in err and "chapter-5-f2-ko.png" in err
+
+
+def test_the_demo_does_not_depend_on_the_video_folder():
+    for path in list((REPO / "telemetry_demo").glob("*.py")) + list((REPO / "scripts").glob("*.py")) + list((REPO / "agents").rglob("*.py")):
+        assert "demo_video" not in path.read_text(), path
+
+
+# ------------------------------------------------------------------------------------- the take recorder
+
+def test_the_video_outputs_are_git_ignored():
+    for path in ("demo_video/out/raw/10-run.webm", "demo_video/out/session/state.json"):
+        assert subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO).returncode == 0, path
+
+
+def test_record_sh_refuses_bad_usage_an_unknown_take_or_a_missing_tool_before_recording(tmp_path):
+    rec = SCENES / "record.sh"
+    assert os.access(rec, os.X_OK)
+    env = {k: v for k, v in os.environ.items() if k not in ("DEMO_VIDEO_PLUGIN", "PLAYWRIGHT_ROOT")}
+    run = lambda *a, **e: subprocess.run([str(rec), *a], capture_output=True, text=True, env=env | e, timeout=30)
+    usage = "usage: demo_video/scenes/record.sh <take> [max seconds] [--lang ko]\n"
+    assert (run().returncode, run().stdout) == (2, usage)
+    assert run("10-run", "120", "x").stdout == usage and run("10-run", "--lang").stdout == usage
+    for take in ("99-nowhere", "../lib", "lib"):
+        r = run(take)
+        assert r.returncode == 2 and r.stdout.startswith(f"no take '{take}'"), take
+
+
+def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_them_masked(tmp_path):
+    check = SCENES / "lib" / "check_texts.sh"
+    texts = tmp_path / "take.texts.txt"
+    texts.write_text("== 1.0 shell\nids 123456789012,234567890123 here\n")
+    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 1 and "123456789012" not in r.stdout and "<12 digits>,<12 digits>" in r.stdout
+    texts.write_text("== 1.0 shell\nwrite to someone@example.com\n")
+    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 1 and "someone@example.com" in r.stdout
+    key = "AKIA" + "ABCDEFGHIJ012345"                  # made up, put together here so no file holds a key's shape
+    texts.write_text(f"== 1.0 shell\naws_access_key_id = {key}\n")
+    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 1 and key not in r.stdout and "<access key ID>" in r.stdout
+    texts.write_text("== 1.0 shell\n운영자 $ ls\n")
+    r = subprocess.run([str(check), str(texts)], capture_output=True, text=True, timeout=30)
+    assert (r.returncode, r.stdout) == (
+        0, "texts: no 12-digit number, no e-mail address and no access key ID in 1 screens\n")
