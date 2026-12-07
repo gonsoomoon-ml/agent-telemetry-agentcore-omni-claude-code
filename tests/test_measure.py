@@ -1,0 +1,38 @@
+import json
+import sys
+
+from telemetry_demo import config
+
+sys.path.insert(0, str(config.REPO / "scripts"))
+import measure  # noqa: E402
+
+TRACE = {"trace_seconds": 30.0, "total_tokens": 9, "llm_calls": 1, "tool_calls": 1, "code_input_tokens": 5}
+
+
+def fake_invoke():
+    sessions = iter(["s-1", "s-2"])
+
+    def invoke(question, current):
+        assert question.id == "slow"
+        return {"question": "slow", "session": next(sessions), "seconds": 30.0,
+                "answer": "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/x"}
+    return invoke
+
+
+def test_run_writes_a_masked_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(measure, "MEASUREMENTS", tmp_path)
+    monkeypatch.setattr(measure, "REPO", tmp_path.parent)
+    pauses = []
+    assert measure.measure("check", 2, {}, invoke=fake_invoke(), wait=lambda s: dict(TRACE), pause=pauses.append)
+    text = (tmp_path / "check.json").read_text()
+    assert "123456789012" not in text and "<ACCOUNT>" in text
+    data = json.loads(text)
+    assert data["label"] == "check" and pauses == [20]
+    assert [r["session"] for r in data["runs"]] == ["s-1", "s-2"] and data["median"]["runs"] == 2
+
+
+def test_run_writes_nothing_when_a_trace_is_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(measure, "MEASUREMENTS", tmp_path)
+    wait = lambda s: dict(TRACE) if s == "s-1" else None  # noqa: E731
+    assert not measure.measure("check", 2, {}, invoke=fake_invoke(), wait=wait, pause=lambda s: None)
+    assert list(tmp_path.iterdir()) == [] and "s-2" in capsys.readouterr().out
