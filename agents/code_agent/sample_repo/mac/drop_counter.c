@@ -43,3 +43,38 @@ int drop_counter_note(uint16_t rnti, uint8_t harq_id, uint32_t outcome)
     g_drop_stats.last_outcome = outcome;
     return cell_context_get(rnti, harq_id, outcome);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} dc21_console_t;
+
+static dc21_console_t g_dc21_console;
+
+static void dc21_console_note(uint16_t rnti, bool ok)
+{
+    g_dc21_console.calls++;
+    if (!ok) {
+        g_dc21_console.errors++;
+    }
+    g_dc21_console.last_rnti = rnti;
+}
+
+void dc21_console_reset(void)
+{
+    memset(&g_dc21_console, 0, sizeof(g_dc21_console));
+}
+
+uint32_t dc21_console_read(uint32_t which)
+{
+    switch (which) {
+    case 0u:
+        return g_dc21_console.calls;
+    case 1u:
+        return g_dc21_console.errors;
+    default:
+        return g_dc21_console.last_rnti;
+    }
+}

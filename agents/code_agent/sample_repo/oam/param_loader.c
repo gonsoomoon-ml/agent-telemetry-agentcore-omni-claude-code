@@ -52,3 +52,26 @@ int param_loader_load(uint16_t rnti, uint8_t harq_id, uint32_t profile)
     (void)harq_id;
     return 0;
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} pl26_console_t;
+
+static pl26_console_t g_pl26_console;
+
+static void pl26_console_note(uint16_t rnti, bool ok)
+{
+    g_pl26_console.calls++;
+    if (!ok) {
+        g_pl26_console.errors++;
+    }
+    g_pl26_console.last_rnti = rnti;
+}
+
+void pl26_console_reset(void)
+{
+    memset(&g_pl26_console, 0, sizeof(g_pl26_console));
+}

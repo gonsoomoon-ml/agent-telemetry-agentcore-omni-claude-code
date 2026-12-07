@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/feedback_router.h"
+#include "phy/uci_demux.h"
 
 #define UCI_RING_SIZE 32u
 
@@ -41,5 +41,40 @@ int uci_report_unpack(uint16_t rnti, uint8_t harq_id, uint32_t report)
     if (sr_bit != 0u) {
         /* scheduling requests are counted elsewhere */
     }
-    return feedback_route(rnti, harq_id, ack_bits);
+    return uci_demux_split(rnti, harq_id, ack_bits);
+}
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} ur2_console_t;
+
+static ur2_console_t g_ur2_console;
+
+static void ur2_console_note(uint16_t rnti, bool ok)
+{
+    g_ur2_console.calls++;
+    if (!ok) {
+        g_ur2_console.errors++;
+    }
+    g_ur2_console.last_rnti = rnti;
+}
+
+void ur2_console_reset(void)
+{
+    memset(&g_ur2_console, 0, sizeof(g_ur2_console));
+}
+
+uint32_t ur2_console_read(uint32_t which)
+{
+    switch (which) {
+    case 0u:
+        return g_ur2_console.calls;
+    case 1u:
+        return g_ur2_console.errors;
+    default:
+        return g_ur2_console.last_rnti;
+    }
 }

@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/retx_queue.h"
+#include "sched/slot_budget.h"
 
 #define RETX_PLAN_SLOTS 16u
 
@@ -50,5 +50,28 @@ int retx_plan_build(uint16_t rnti, uint8_t harq_id, uint32_t redundancy_version)
     }
     plan->redundancy_version = redundancy_version;
     plan->earliest_slot += 4u;
-    return retx_queue_push(rnti, harq_id, plan->earliest_slot);
+    return slot_budget_reserve(rnti, harq_id, plan->earliest_slot);
+}
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} rp10_console_t;
+
+static rp10_console_t g_rp10_console;
+
+static void rp10_console_note(uint16_t rnti, bool ok)
+{
+    g_rp10_console.calls++;
+    if (!ok) {
+        g_rp10_console.errors++;
+    }
+    g_rp10_console.last_rnti = rnti;
+}
+
+void rp10_console_reset(void)
+{
+    memset(&g_rp10_console, 0, sizeof(g_rp10_console));
 }

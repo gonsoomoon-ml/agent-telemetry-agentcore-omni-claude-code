@@ -52,3 +52,26 @@ int timeout_dispatch_run(uint16_t rnti, uint8_t harq_id, uint32_t slot)
     due->kind = 1u;
     return rtx_expiry_handle(rnti, harq_id, due->slot);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} td18_console_t;
+
+static td18_console_t g_td18_console;
+
+static void td18_console_note(uint16_t rnti, bool ok)
+{
+    g_td18_console.calls++;
+    if (!ok) {
+        g_td18_console.errors++;
+    }
+    g_td18_console.last_rnti = rnti;
+}
+
+void td18_console_reset(void)
+{
+    memset(&g_td18_console, 0, sizeof(g_td18_console));
+}

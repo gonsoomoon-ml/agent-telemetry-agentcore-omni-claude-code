@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/nack_policy.h"
+#include "mac/decode_result.h"
 
 #define PSTATE_RING_SIZE 16u
 
@@ -40,5 +40,40 @@ int proc_state_advance(uint16_t rnti, uint8_t harq_id, uint32_t ack_bits)
     if (next_state == 0u) {
         /* the process goes back to idle once its feedback is cleared */
     }
-    return nack_policy_decide(rnti, harq_id, next_state);
+    return decode_result_note(rnti, harq_id, next_state);
+}
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} ps7_console_t;
+
+static ps7_console_t g_ps7_console;
+
+static void ps7_console_note(uint16_t rnti, bool ok)
+{
+    g_ps7_console.calls++;
+    if (!ok) {
+        g_ps7_console.errors++;
+    }
+    g_ps7_console.last_rnti = rnti;
+}
+
+void ps7_console_reset(void)
+{
+    memset(&g_ps7_console, 0, sizeof(g_ps7_console));
+}
+
+uint32_t ps7_console_read(uint32_t which)
+{
+    switch (which) {
+    case 0u:
+        return g_ps7_console.calls;
+    case 1u:
+        return g_ps7_console.errors;
+    default:
+        return g_ps7_console.last_rnti;
+    }
 }

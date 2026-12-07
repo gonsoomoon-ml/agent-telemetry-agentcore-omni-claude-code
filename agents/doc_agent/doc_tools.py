@@ -15,7 +15,7 @@ pass it the engineer's whole question translated into English, without leaving o
 and with file paths unchanged.
 If the question is not about the in-house code, do not call ask_code_agent.
 Call each tool at most once.
-Answer in Korean, in at most 6 lines, and answer only with what the tool results contain.
+Answer in Korean, in at most 6 lines in total and without headings, and answer only with what the tool results contain.
 Keep every file path and symbol name from the code agent's answer exactly as written."""
 
 

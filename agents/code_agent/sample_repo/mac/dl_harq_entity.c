@@ -51,3 +51,38 @@ int dl_harq_on_feedback(uint16_t rnti, uint8_t harq_id, uint32_t feedback_word)
     slot->last_feedback = feedback_word;
     return harq_feedback_handle(rnti, harq_id, feedback_word);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} dhe0_console_t;
+
+static dhe0_console_t g_dhe0_console;
+
+static void dhe0_console_note(uint16_t rnti, bool ok)
+{
+    g_dhe0_console.calls++;
+    if (!ok) {
+        g_dhe0_console.errors++;
+    }
+    g_dhe0_console.last_rnti = rnti;
+}
+
+void dhe0_console_reset(void)
+{
+    memset(&g_dhe0_console, 0, sizeof(g_dhe0_console));
+}
+
+uint32_t dhe0_console_read(uint32_t which)
+{
+    switch (which) {
+    case 0u:
+        return g_dhe0_console.calls;
+    case 1u:
+        return g_dhe0_console.errors;
+    default:
+        return g_dhe0_console.last_rnti;
+    }
+}

@@ -52,3 +52,26 @@ int proc_table_lookup(uint16_t rnti, uint8_t harq_id, uint32_t ack_bits)
     slot->uses++;
     return proc_state_advance(rnti, harq_id, ack_bits);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} hpt6_console_t;
+
+static hpt6_console_t g_hpt6_console;
+
+static void hpt6_console_note(uint16_t rnti, bool ok)
+{
+    g_hpt6_console.calls++;
+    if (!ok) {
+        g_hpt6_console.errors++;
+    }
+    g_hpt6_console.last_rnti = rnti;
+}
+
+void hpt6_console_reset(void)
+{
+    memset(&g_hpt6_console, 0, sizeof(g_hpt6_console));
+}

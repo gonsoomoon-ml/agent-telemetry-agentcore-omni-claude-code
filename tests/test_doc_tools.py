@@ -44,3 +44,7 @@ def test_two_code_agent_calls_add_up(monkeypatch):
     ask("second?")
     assert len(fake.calls) == 2
     assert seen["code_agent"] == {"tool_calls": 4, "usage": {"inputTokens": 14, "outputTokens": 4, "totalTokens": 18}}
+
+
+def test_prompt_keeps_the_answer_short():
+    assert "at most 6 lines in total" in doc_tools.SYSTEM_PROMPT and "without headings" in doc_tools.SYSTEM_PROMPT

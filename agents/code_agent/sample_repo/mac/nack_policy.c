@@ -44,3 +44,38 @@ int nack_policy_decide(uint16_t rnti, uint8_t harq_id, uint32_t state)
     uint32_t redundancy_version = (state == 2u) ? 2u : 0u;
     return retx_plan_build(rnti, harq_id, redundancy_version);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} np9_console_t;
+
+static np9_console_t g_np9_console;
+
+static void np9_console_note(uint16_t rnti, bool ok)
+{
+    g_np9_console.calls++;
+    if (!ok) {
+        g_np9_console.errors++;
+    }
+    g_np9_console.last_rnti = rnti;
+}
+
+void np9_console_reset(void)
+{
+    memset(&g_np9_console, 0, sizeof(g_np9_console));
+}
+
+uint32_t np9_console_read(uint32_t which)
+{
+    switch (which) {
+    case 0u:
+        return g_np9_console.calls;
+    case 1u:
+        return g_np9_console.errors;
+    default:
+        return g_np9_console.last_rnti;
+    }
+}

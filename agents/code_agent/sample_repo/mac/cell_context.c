@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "oam/cell_config.h"
+#include "oam/profile_select.h"
 
 #define CELL_CTX_SLOTS 4u
 
@@ -50,5 +50,28 @@ int cell_context_get(uint16_t rnti, uint8_t harq_id, uint32_t outcome)
     }
     ctx->outcome = outcome;
     ctx->cell_id = (uint32_t)(rnti >> 12);
-    return cell_config_apply(rnti, harq_id, ctx->cell_id);
+    return profile_select_pick(rnti, harq_id, ctx->cell_id);
+}
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} cc22_console_t;
+
+static cc22_console_t g_cc22_console;
+
+static void cc22_console_note(uint16_t rnti, bool ok)
+{
+    g_cc22_console.calls++;
+    if (!ok) {
+        g_cc22_console.errors++;
+    }
+    g_cc22_console.last_rnti = rnti;
+}
+
+void cc22_console_reset(void)
+{
+    memset(&g_cc22_console, 0, sizeof(g_cc22_console));
 }

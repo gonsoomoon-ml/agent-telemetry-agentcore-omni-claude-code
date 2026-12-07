@@ -61,3 +61,26 @@ int retx_queue_push(uint16_t rnti, uint8_t harq_id, uint32_t slot)
     harq_rtx_timer_start(harq_id, slot);
     return timer_wheel_insert(rnti, harq_id, slot);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} rq12_console_t;
+
+static rq12_console_t g_rq12_console;
+
+static void rq12_console_note(uint16_t rnti, bool ok)
+{
+    g_rq12_console.calls++;
+    if (!ok) {
+        g_rq12_console.errors++;
+    }
+    g_rq12_console.last_rnti = rnti;
+}
+
+void rq12_console_reset(void)
+{
+    memset(&g_rq12_console, 0, sizeof(g_rq12_console));
+}

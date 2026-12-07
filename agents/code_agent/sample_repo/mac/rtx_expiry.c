@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "mac/drop_counter.h"
+#include "mac/ue_stats.h"
 
 #define EXP_RING_SIZE 16u
 
@@ -53,5 +53,28 @@ int rtx_expiry_handle(uint16_t rnti, uint8_t harq_id, uint32_t slot)
 {
     exp_record(rnti, harq_id, slot);
     uint32_t outcome = on_harq_rtx_timer_expiry(harq_id);
-    return drop_counter_note(rnti, harq_id, outcome);
+    return ue_stats_add(rnti, harq_id, outcome);
+}
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} re19_console_t;
+
+static re19_console_t g_re19_console;
+
+static void re19_console_note(uint16_t rnti, bool ok)
+{
+    g_re19_console.calls++;
+    if (!ok) {
+        g_re19_console.errors++;
+    }
+    g_re19_console.last_rnti = rnti;
+}
+
+void re19_console_reset(void)
+{
+    memset(&g_re19_console, 0, sizeof(g_re19_console));
 }

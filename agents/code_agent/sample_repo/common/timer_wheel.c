@@ -52,3 +52,26 @@ int timer_wheel_insert(uint16_t rnti, uint8_t harq_id, uint32_t due_slot)
     entry->bucket = due_slot % WHEEL_SLOTS;
     return ack_tracker_watch(rnti, harq_id, entry->bucket);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} tw13_console_t;
+
+static tw13_console_t g_tw13_console;
+
+static void tw13_console_note(uint16_t rnti, bool ok)
+{
+    g_tw13_console.calls++;
+    if (!ok) {
+        g_tw13_console.errors++;
+    }
+    g_tw13_console.last_rnti = rnti;
+}
+
+void tw13_console_reset(void)
+{
+    memset(&g_tw13_console, 0, sizeof(g_tw13_console));
+}

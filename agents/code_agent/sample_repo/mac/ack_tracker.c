@@ -62,3 +62,26 @@ int ack_tracker_watch(uint16_t rnti, uint8_t harq_id, uint32_t bucket)
     }
     return proc_release_prepare(rnti, harq_id, bucket);
 }
+
+/* Operator console: counters of this module since the last reset. */
+typedef struct {
+    uint32_t calls;
+    uint32_t errors;
+    uint32_t last_rnti;
+} at14_console_t;
+
+static at14_console_t g_at14_console;
+
+static void at14_console_note(uint16_t rnti, bool ok)
+{
+    g_at14_console.calls++;
+    if (!ok) {
+        g_at14_console.errors++;
+    }
+    g_at14_console.last_rnti = rnti;
+}
+
+void at14_console_reset(void)
+{
+    memset(&g_at14_console, 0, sizeof(g_at14_console));
+}
