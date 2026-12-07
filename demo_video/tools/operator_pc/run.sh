@@ -4,7 +4,8 @@
 #   demo_video/tools/operator_pc/run.sh prepare   the operator's home (<out>/operator-pc/home) with the working copy
 #                                                 ~/agent-telemetry-agentcore-omni-claude-code (demo/fix removed and
 #                                                 that removal committed in the clone, uv sync run) and ~/.claude
-#                                                 (settings.json, the aws-core plugin); does nothing when all is there
+#                                                 (settings.json, the aws-core plugin) and ~/.claude.json (Claude
+#                                                 Code's first-start questions answered); does nothing when all is there
 #   demo_video/tools/operator_pc/run.sh fresh     the working copy made again as prepare makes it (make_copy); its
 #                                                 .demo-state.json and build/site are carried over
 #   demo_video/tools/operator_pc/run.sh check     three lines: claude -p answers through Bedrock; the plugin is listed;
@@ -140,6 +141,19 @@ case "$1" in
     else
       printf '%s\n' "$merged" >"$settings"
       echo "written: ~/.claude/settings.json"
+    fi
+    # Claude Code's first-start questions, answered the way this version records them (the theme and the security
+    # notes, the offer to make the automatic mode the default, the trust of the working copy and of nothing else),
+    # so that claude opens on its prompt; the other keys of the operator's own ~/.claude.json are kept
+    answers="$home/.claude.json"
+    [ -f "$answers" ] || install -m 600 <(echo '{}') "$answers"
+    merged="$(jq --arg copy "$copy" '. * {hasCompletedOnboarding: true, hasSeenAutoDefaultNudge: true,
+      projects: {($copy): {hasTrustDialogAccepted: true}}}' "$answers")"
+    if [ "$merged" = "$(jq . "$answers")" ]; then
+      echo "kept: ~/.claude.json"
+    else
+      printf '%s\n' "$merged" >"$answers"
+      echo "written: ~/.claude.json (first-start questions answered)"
     fi
     if plugin_listed; then
       echo "kept: the plugin $plugin"

@@ -527,6 +527,7 @@ def test_operator_settings_hold_the_rehearsed_tools_and_the_brief_s_values():
     for rule in ("Skill", "mcp__plugin_aws-core_aws-mcp", "Edit(./agents/**)", "Edit(./tests/**)", "Bash(uv run:*)",
                  "Bash(git diff:*)", "Bash(git status:*)"):
         assert rule in s["permissions"]["allow"], rule
+    assert s["permissions"]["defaultMode"] == "default"          # asks for what is not allowed; not the automatic mode
     assert set(s["permissions"]["deny"]) == {"Bash(aws:*)", "Edit(./.demo-state.json)", "Edit(./telemetry_demo/**)",
                                              "Edit(./scripts/**)", "Edit(./CLAUDE.md)", "Edit(~/.claude/**)"}
 
@@ -632,3 +633,22 @@ def test_operator_run_sh_refuses_bad_usage_and_forget_deletes_only_its_folder(tm
     r = _operator_run(repo, tmp_path, "forget")
     assert r.returncode == 0 and not (tmp_path / "out" / "operator-pc").exists()
     assert (tmp_path / "out" / "session").is_dir()
+
+
+def test_prepare_answers_claude_s_first_start_questions_in_the_operator_s_own_claude_json(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    home = tmp_path / "out" / "operator-pc" / "home"
+    home.mkdir(parents=True)
+    copy_ = str(_copy(tmp_path))
+    (home / ".claude.json").write_text(json.dumps({"userID": "kept", "projects": {copy_: {"allowedTools": []}}}))
+    r = _operator_run(repo, tmp_path, "prepare")
+    assert r.returncode == 0, r.stdout + r.stderr
+    c = json.loads((home / ".claude.json").read_text())
+    assert c["hasCompletedOnboarding"] is True and c["hasSeenAutoDefaultNudge"] is True and c["userID"] == "kept"
+    assert list(c["projects"]) == [copy_]                       # the working copy only, no parent folder
+    assert c["projects"][copy_] == {"allowedTools": [], "hasTrustDialogAccepted": True}
+    before = (home / ".claude.json").read_text()
+    r = _operator_run(repo, tmp_path, "prepare")
+    assert r.returncode == 0 and "kept: ~/.claude.json" in r.stdout, r.stdout + r.stderr
+    assert (home / ".claude.json").read_text() == before
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["operator-pc", "session"]
