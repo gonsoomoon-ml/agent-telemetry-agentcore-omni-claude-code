@@ -511,7 +511,8 @@ def test_claude_code_calls_bedrock_in_another_region_denies_the_aws_cli_and_read
     assert s["env"]["CLAUDE_CODE_USE_BEDROCK"] == "1" and s["env"]["AWS_REGION"] == "us-east-1"
     allow, deny = s["permissions"]["allow"], s["permissions"]["deny"]
     assert "Bash(aws:*)" in deny and "Bash(uv run pytest:*)" in allow
-    assert not {"Bash(uv run:*)", "Read", "Glob", "Grep"} & set(allow) and any(".aws" in rule for rule in deny)
+    assert not {"Bash(uv run:*)", "Bash(git diff:*)", "Bash(git status:*)", "Read", "Glob", "Grep"} & set(allow)
+    assert "Bash(git diff)" in allow and any(".aws" in rule for rule in deny)
     assert "dangerously" not in json.dumps(s).lower()
 
 
@@ -529,7 +530,7 @@ def test_operator_settings_hold_the_rehearsed_tools_and_the_brief_s_values():
     assert s["permissions"]["allow"] == [
         "Skill", "mcp__plugin_aws-core_aws-mcp", "Read(~/.claude/plugins/**)", "Edit(./agents/**)", "Edit(./tests/**)",
         "Bash(uv run pytest:*)", "Bash(uv run python scripts/deploy.py:*)", "Bash(uv run python scripts/invoke.py:*)",
-        "Bash(git diff:*)", "Bash(git status:*)"]
+        "Bash(git diff)", "Bash(git diff --stat)", "Bash(git status)", "Bash(git status --short)"]
     assert s["permissions"]["defaultMode"] == "default"          # asks for what is not allowed; not the automatic mode
     assert set(s["permissions"]["deny"]) == {
         "Bash(aws:*)", "Bash(uv run python scripts/destroy.py:*)", "Read(//**/.aws/**)", "Edit(./.demo-state.json)",
@@ -743,3 +744,16 @@ def test_stop_and_forget_kill_only_their_own_ttyd(tmp_path):
             assert not (tmp_path / "out" / "operator-pc" / "ttyd.pid").exists()
         finally:
             other.kill(); other.wait()
+
+
+def test_prepare_replaces_an_older_permission_list_in_the_operator_s_settings(tmp_path):
+    repo = _fake_repo(tmp_path, with_fix=False)
+    claude_dir = tmp_path / "out" / "operator-pc" / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    (claude_dir / "settings.json").write_text(json.dumps(
+        {"permissions": {"allow": ["Bash(git diff:*)", "Read"]}, "enabledPlugins": {"aws-core@claude-plugins-official": True}}))
+    r = _operator_run(repo, tmp_path, "prepare")
+    assert r.returncode == 0, r.stdout + r.stderr
+    merged = json.loads((claude_dir / "settings.json").read_text())
+    assert merged["permissions"] == json.loads((OPERATOR / "settings.json").read_text())["permissions"]
+    assert merged["enabledPlugins"] == {"aws-core@claude-plugins-official": True}       # the plugin install's key kept
