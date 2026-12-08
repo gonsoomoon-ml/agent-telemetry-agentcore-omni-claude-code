@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>에이전트 텔레메트리 (Agent Telemetry)</title>
+<meta name="description" content="AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다">
+<meta property="og:title" content="에이전트 텔레메트리 (Agent Telemetry)">
+<meta property="og:description" content="며칠이 몇 분이 됐습니다. 그런데 어떤 질문은 아직 느리고 비쌉니다. 그 몇 분 안을 들여다봅니다.">
+<meta property="og:image" content="cover.png"><!-- deploy-s3-cloudfront.sh rewrites this to the absolute URL; the preview card needs it absolute -->
+<meta name="theme-color" content="#05070D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  /* ── Tokens: deck-design aurora-black profile, 13.333 x 7.5 in canvas drawn at 96 px/in (1280 x 720) ──
+     Color code (fixed for the whole deck): coral = pillar 1, blue = pillar 2, gray = everything else.
+     Text-size coral/blue use the lighter pair (≥ 6:1 on the ground); the *-line pair draws borders and bars. */
+  :root {
+    --bg: #05070D;          /* AWS black master ground */
+    --page: #000;           /* page around the slide */
+    --text: #EAF0FF;        /* titles, body */
+    --muted: #D6DCEA;       /* labels, sources, presenter line */
+    --line: #C9D1E3;        /* card and box borders */
+    --hair: #5B6478;        /* hairlines */
+    --surface: #141B30;     /* card fill */
+    --coral: #FF7A5C;       /* pillar 1 — text (8.1:1 on the ground) */
+    --coral-line: #F06A4D;  /* pillar 1 — borders, bars */
+    --coral-tint: #3A1A14;  /* pillar 1 — fills */
+    --blue: #4DA3FF;        /* pillar 2 — text */
+    --blue-line: #1A8CFF;   /* pillar 2 — borders, bars */
+    --blue-tint: #0F2440;   /* pillar 2 — fills */
+
+    /* Type scale (pt x 1.333): max three per slide, plus the cite line */
+    --headline: 53px;       /* 40pt statement */
+    --title: 40px;          /* 30pt */
+    --takeaway: 32px;       /* 24pt */
+    --mid: 24px;            /* 18pt */
+    --body: 20px;           /* 15pt floor */
+    --cite: 13.3px;         /* 10pt, sources only */
+
+    --pad-x: 72px;          /* 0.75in side margin → content width 1136px */
+    --pad-y: 52px;
+    --radius: 11.5px;       /* 0.12in */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--page); color: var(--text); }
+  body {
+    font-family: "Amazon Ember", "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", sans-serif;
+    font-size: var(--body); line-height: 1.5; word-break: keep-all;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Stage: one 16:9 slide, scaled to the window */
+  .viewport { width: 100%; display: flex; justify-content: center; padding-top: 16px; }
+  .frame { position: relative; overflow: hidden; border-radius: 4px; }
+  .stage { position: absolute; top: 0; left: 0; width: 1280px; height: 720px; transform-origin: top left; }
+  .slide {
+    position: absolute; inset: 0; display: none; padding: var(--pad-y) var(--pad-x) 22px;
+    /* black with a soft violet glow on the right, as on the AWS black master */
+    background:
+      radial-gradient(55% 85% at 108% 62%, rgba(155, 92, 255, .20), transparent 70%),
+      radial-gradient(35% 55% at 100% 8%, rgba(77, 163, 255, .10), transparent 70%),
+      var(--bg);
+  }
+  .slide.active { display: flex; flex-direction: column; }
+
+  /* Rail: the deck's frame (구성 · 데모 · 결과 · 시작), top-right of every slide but the cover; the current step bold coral. */
+  .rail { position: absolute; top: 14px; right: var(--pad-x); font-size: var(--body); color: var(--muted); line-height: 1.5; }
+  .rail b { color: var(--coral); }
+
+  /* Content slides: h2 = title (24pt, one sentence fits one line beside the rail), takeaway 18pt bold, body 15pt */
+  .slide h2 { font-size: var(--takeaway); font-weight: 700; line-height: 1.35; }
+  .slide h2 .p1 { color: var(--coral); } .slide h2 .p2 { color: var(--blue); }
+  .takeaway { margin-top: 10px; font-size: var(--mid); font-weight: 700; line-height: 1.4; }
+  .foot { margin-top: 18px; line-height: 1.5; }
+  .foot p + p { margin-top: 6px; }
+  .foot .k { color: var(--muted); }
+  /* Source line on the slide (the measurement conditions): the cite size, at the bottom */
+  .src { margin-top: auto; font-size: var(--cite); color: var(--muted); line-height: 1.5; }
+
+  /* Step grid: 3 step columns, a heading over a cell; column colors gray · coral · blue */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: auto; align-items: stretch; }   /* with .repo's margin-bottom: the block sits in the middle of the free space */
+  .steps .col { display: flex; flex-direction: column; gap: 18px; }
+  .nw { white-space: nowrap; }
+  .steps .sh { font-size: var(--takeaway); font-weight: 700; line-height: 1.35; min-height: 2.7em; }   /* two lines, so the cells start level */
+  .steps .sh.c1 { color: var(--muted); } .steps .sh.c2 { color: var(--coral); } .steps .sh.c3 { color: var(--blue); }
+  .steps .cell { flex: 1; padding: 44px 30px; font-size: var(--mid); line-height: 1.5; border-radius: var(--radius);
+                 background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1.5px solid color-mix(in srgb, var(--line) 55%, transparent); }
+  .steps .cell.c2 { border: 2.5px solid var(--coral-line); }
+  .steps .cell.c3 { border-color: color-mix(in srgb, var(--blue-line) 70%, transparent); }
+  .repo { margin-top: 64px; margin-bottom: auto; font-size: var(--mid); font-weight: 700; }
+  .repo a { color: var(--blue); text-decoration: underline; text-underline-offset: 5px; }
+
+  /* Rows (the glossary layout, used here as the results table): shape rows, alternating faint fill, a muted head row */
+  .gloss { margin-top: 44px; width: 1136px; font-size: var(--takeaway); }
+  .gloss .r { display: grid; grid-template-columns: 300px 260px 260px 1fr; column-gap: 16px; padding: 30px 24px; line-height: 1.4; border-radius: 6px; align-items: baseline; }
+  .gloss .r:nth-child(even) { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+  .gloss .r.h { font-size: var(--body); font-weight: 700; color: var(--muted); border-bottom: 1px solid var(--hair); border-radius: 0; margin-bottom: 4px; padding-top: 4px; padding-bottom: 8px; }
+  .gloss .r .c { font-weight: 700; }
+  .gloss .r .v { text-align: right; padding-right: 40px; }
+  .gloss .r .d { font-weight: 700; color: var(--coral); }
+  .slide .wide + .takeaway { margin-top: 72px; }   /* the engine wraps the data-wide table in .wide */
+
+  /* Figure slide: one image, as wide as the content; the figure's empty top and bottom rows are cut by the box */
+  .fig { position: relative; margin: 10px auto 0; width: 1136px; aspect-ratio: 1136 / 542; overflow: hidden; border-radius: 6px; }
+  .fig img { display: block; width: 100%; height: auto; margin-top: -4.93%; }   /* 56 px at 1136 wide: the empty top rows */
+
+  /* Player: a 16:9 box; the video (or a later embedded player) fills it */
+  #player { margin: 16px auto 0; width: 880px; height: 495px; border-radius: 6px; overflow: hidden;
+            background: var(--surface); border: 1px solid color-mix(in srgb, var(--line) 40%, transparent); }
+  #player > * { display: block; width: 100%; height: 100%; border: 0; }
+  .slide #player + .foot { text-align: center; }
+
+  /* Build steps: an element with data-step="n" shows once the slide's step reaches n (→ key or click) */
+  [data-step] { visibility: hidden; }
+  [data-step].on { visibility: visible; }
+
+  /* Cover: the title, the subtitle and one line */
+  .cover { justify-content: center; }
+  .cover h1 { font-size: var(--title); font-weight: 700; line-height: 1.32; }
+  .cover h1 .c1 { color: var(--coral); }
+  .cover .sub { margin-top: 20px; font-size: var(--mid); color: var(--text); }
+  .cover .line { margin-top: 48px; padding-top: 22px; border-top: 1px solid var(--hair); max-width: 980px; color: var(--muted); }
+
+  /* Controls and the reading area under the slide (hidden in fullscreen — every toggle also has a key) */
+  .below { max-width: 1280px; margin: 0 auto; padding: 12px 16px 48px; }
+  .controls { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+  .controls button {
+    font: inherit; color: var(--text); background: transparent;
+    border: 1px solid var(--hair); border-radius: 6px; padding: 6px 14px; cursor: pointer;
+  }
+  .controls button:hover, .controls button[aria-pressed="true"] { border-color: var(--line); }
+  .controls button[aria-disabled="true"] { opacity: .35; }
+  .controls .count { margin-left: auto; }
+  .panel { margin-top: 20px; border-top: 1px solid var(--hair); padding-top: 16px; }
+  .panel h2 { font-size: 16px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+  .panel li { font-size: 15px; color: var(--muted); margin: 4px 0 4px 20px; }
+  .panel a { color: var(--text); word-break: break-all; }
+  .refs { list-style: none; }
+  .refs li { margin-left: 0; }
+  .refs-wrap.none { display: none; }
+  .notes { display: none; }
+  body.show-notes .notes { display: block; }
+  body.fs { background: #000; }
+  body.fs .below { display: none; }
+  body.fs .viewport { padding-top: 0; height: 100vh; align-items: center; }
+
+  /* Language toggle 한 | EN: this deck is Korean only (the map below is empty), so the engine hides the button. */
+  .controls .lang { color: var(--muted); padding: 6px 10px; }
+  .lang span { padding: 0 5px; }
+  .lang .sep { padding: 0; color: var(--hair); }
+  .lang .cur { color: var(--text); font-weight: 700; }
+
+  /* Reading view (body.read) — keep this block last: it has to win over the layout rules above.
+     The deck as one scrolling page — what a phone held upright gets, and the 읽기 보기 (R) button.
+     On a 390 px screen the scaled canvas draws 20 px text at 6 px; here slides stack, every build step shows, type
+     follows a reading scale, grids fall to one column, and blocks drawn at canvas coordinates (.fig and
+     anything marked data-wide; the engine wraps each in .wide) keep their canvas scale and scroll sideways inside their own box. */
+  body.read { --headline: 30px; --title: 27px; --takeaway: 23px; --mid: 19px; --body: 17px; --cite: 13px; --pad-x: 18px; --pad-y: 26px; }
+  body.read .viewport { display: block; padding-top: 0; }
+  body.read .frame { width: auto !important; height: auto !important; overflow: visible; border-radius: 0; }
+  body.read .stage { position: static; width: auto; height: auto; transform: none !important; }
+  body.read .slide, body.read .slide.active { position: relative; inset: auto; display: block; padding: var(--pad-y) var(--pad-x) 30px; border-bottom: 1px solid var(--hair); scroll-margin-top: 0; }
+  body.read [data-step] { visibility: visible; }
+  body.read .rail { position: static; margin-bottom: 12px; font-size: var(--cite); line-height: 1.6; }
+  body.read .steps { grid-template-columns: 1fr; gap: 18px; margin-top: 18px; }
+  body.read .steps .cell { padding: 14px 18px; }
+  body.read .repo { margin-top: 24px; }
+  body.read .steps .sh { min-height: 0; }
+  body.read .cover .line { margin-top: 28px; }
+  body.read .src { margin-top: 18px; }
+  body.read #player { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+  body.read .wide { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 14px; padding-bottom: 6px; }
+  body.read .wide > * { --mid: 24px; --body: 20px; --cite: 13.3px; font-size: var(--body); margin-top: 0; zoom: .72; }   /* canvas scale back on, drawn at 72% */
+  body.read .wide > .gloss { zoom: 1; width: 100%; font-size: var(--body); }   /* the table fits the screen: four narrow columns */
+  body.read .gloss .r { grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)) auto; column-gap: 8px; padding: 10px 8px; }
+  body.read .gloss .r .d { white-space: nowrap; }
+  body.read .slide .wide + .takeaway { margin-top: 20px; }
+  body.read .gloss .r.h { font-size: var(--cite); }
+  body.read .gloss .r .c { font-size: var(--body); }
+  body.read .gloss .r .v { padding-right: 8px; }
+  body.read .below { position: sticky; bottom: 0; max-width: none; padding: 8px 14px; background: var(--page); border-top: 1px solid var(--hair); }
+  body.read #prev, body.read #next, body.read #fullscreen, body.read #toggle-notes, body.read .panel { display: none; }
+</style>
+</head>
+<body>
+<div class="viewport"><div class="frame" id="frame"><div class="stage" id="stage">
+  <!-- 1 · Cover: the title, the subtitle and one line. cover.png is a 1280×720 capture of this slide. -->
+  <section class="slide cover" data-title="제목">
+    <h1><span class="c1">에이전트 텔레메트리</span> (Agent Telemetry)</h1>
+    <p class="sub">AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다</p>
+    <p class="line">며칠이 몇 분이 됐습니다. 그런데 어떤 질문은 아직 느리고 비쌉니다. 그 몇 분 안을 들여다봅니다.</p>
+  </section>
+
+  <!-- 2 · Architecture: the figure whole, as wide as the content (layout: figure). -->
+  <section class="slide" data-title="구성">
+    <p class="rail"><b>구성</b> · 데모 · 결과 · 시작</p>
+    <h2>질문은 <span class="p1">두 에이전트</span>를 지나고, 실행 기록은 <span class="p2">CloudWatch</span>에 쌓입니다</h2>
+    <div class="fig"><img src="architecture-ko.png" alt="구성도: 엔지니어의 설계 질문이 AgentCore Runtime의 문서 에이전트와 코드 에이전트를 지나 Amazon Bedrock의 모델을 호출하고, 두 에이전트의 스팬이 Amazon CloudWatch의 GenAI Observability와 CloudWatch Omni로 전송되며, Claude Code가 스팬을 조회하고 수정본을 배포합니다"></div>
+    <template class="notes-src"><li>표준 문서와 사내 코드가 따로 있어, 설계 질문 하나에 두 에이전트가 함께 답합니다.</li><li>답은 맞는데 어떤 질문은 느리고 비쌉니다. 어느 에이전트의 어느 단계가 그런지 알아야 고칠 수 있습니다.</li><li>질문 처리(①②③): 엔지니어가 설계 질문을 문서 에이전트에 전달하면, 문서 에이전트는 표준 문서를 조회하고 코드 에이전트를 호출하며, 두 에이전트는 Amazon Bedrock의 모델을 호출합니다.</li><li>텔레메트리 전송(④): 두 에이전트는 실행의 단계마다 남긴 기록인 스팬을 Amazon CloudWatch로 전송하고, 그 스팬을 GenAI Observability와 CloudWatch Omni가 보여 줍니다.</li><li>원인 조회와 수정(⑤⑥): Claude Code가 aws-core 플러그인의 Omni skills로 스팬을 조회해 원인을 찾고, 고친 에이전트의 수정본을 배포합니다.</li></template>
+  </section>
+
+  <!-- 3 · Demo video: the player, then one line and the language line. scripts/set_links.py rewrites #player. -->
+  <section class="slide" data-title="영상">
+    <p class="rail">구성 · <b>데모</b> · 결과 · 시작</p>
+    <h2>데모 영상: <span class="p1">느린 질문 하나</span>를 찾아서 고칩니다</h2>
+    <div id="player"><video controls preload="metadata" poster="poster.png"><source src="video/agent-telemetry-main-ko-voice.mp4" type="video/mp4"><track kind="subtitles" srclang="ko" label="한국어" src="video/agent-telemetry-main-ko-voice.vtt"></video></div>
+    <div class="foot">
+      <p>콘솔에서 알아채고, CloudWatch Omni에서 추적하고, Claude Code로 원인을 묻고 고칩니다</p>
+      <p><span class="k">한국어 내레이션과 자막</span></p>
+    </div>
+    <template class="notes-src"><li>영상은 다섯 장입니다: 1. 실행, 2. 알아챔, 3. 추적, 4. 원인과 수정, 5. 확인.</li><li>콘솔의 GenAI Observability: 에이전트들이 어떤 상태입니까?</li><li>CloudWatch Omni: 어느 질문이고, 시간이 어디로 갔습니까?</li><li>Claude Code와 Omni skills: 왜 그랬고, 어떻게 고칩니까?</li></template>
+  </section>
+
+  <!-- 4 · Results: the measured medians from measurements/before.json and after.json (layout: rows, as a wide table). -->
+  <section class="slide" data-title="결과">
+    <p class="rail">구성 · 데모 · <b>결과</b> · 시작</p>
+    <h2>같은 질문이 <span class="p1">더 빨리</span>, <span class="p1">더 적은 토큰</span>으로 끝납니다</h2>
+    <div class="gloss" data-wide role="table" aria-label="수정 전과 수정 후의 중앙값">
+      <div class="r h" role="row"><span role="columnheader"></span><span class="v" role="columnheader">수정 전</span><span class="v" role="columnheader">수정 후</span><span role="columnheader">변화</span></div>
+      <div class="r" role="row"><span class="c" role="rowheader">걸린 시간(초)</span><span class="v" role="cell">47.1</span><span class="v" role="cell">12.6</span><span class="d" role="cell">73% 감소</span></div>
+      <div class="r" role="row"><span class="c" role="rowheader">총 토큰</span><span class="v" role="cell">780,422</span><span class="v" role="cell">8,261</span><span class="d" role="cell">99% 감소</span></div>
+      <div class="r" role="row"><span class="c" role="rowheader">도구 호출</span><span class="v" role="cell">39</span><span class="v" role="cell">4</span><span class="d" role="cell">90% 감소</span></div>
+    </div>
+    <p class="takeaway">바꾼 것은 코드 에이전트의 도구 하나입니다. 파일을 하나씩 읽던 것을 한 번에 검색합니다.</p>
+    <p class="src">같은 질문을 전과 후에 각각 5번 실행한 중앙값입니다(us-west-2, Claude Sonnet 5.5, 2026-12-07). 실행마다의 값은 리포의 measurements 폴더에 있습니다.</p>
+  </section>
+
+  <!-- 5 · Getting started: three steps (layout: step grid) and the repository link. scripts/set_links.py sets #repo-link's href. -->
+  <section class="slide" data-title="시작하기">
+    <p class="rail">구성 · 데모 · 결과 · <b>시작</b></p>
+    <h2>여러분의 에이전트 하나로 <span class="p1">PoC</span>를 시작합니다</h2>
+    <div class="steps">
+      <div class="col"><div class="sh c1">리포를 받아 그대로 돌려 봅니다</div><div class="cell c1">deploy, invoke, measure 순서로 같은 결과를 다시 만듭니다.</div></div>
+      <div class="col"><div class="sh c2">에이전트 하나를 Runtime에 올립니다</div><div class="cell c2">내용 기록, 환경 이름, Transaction Search 설정을 함께 넣습니다.</div></div>
+      <div class="col"><div class="sh c3">느린 질문 하나를 따라갑니다</div><div class="cell c3">콘솔에서 알아채고, Omni에서 추적하고, <span class="nw">Claude Code</span>로 원인을 묻습니다.</div></div>
+    </div>
+    <p class="repo"><a id="repo-link" href="https://github.com/gonsoomoon-ml/agent-telemetry-agentcore-omni-claude-code">agent-telemetry-agentcore-omni-claude-code</a></p>
+    <template class="notes-src"><li>내용 기록: AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true로 두어야 모델의 입력과 출력, 도구 호출의 내용이 스팬에 남습니다.</li><li>환경 이름: OTEL_RESOURCE_ATTRIBUTES에 deployment.environment.name을 넣으면 Omni가 환경별로 나눠 보여 줍니다.</li><li>Transaction Search: 트레이스를 받는 계정과 리전에서 켭니다. 켜기 전에 보낸 트레이스는 검색되지 않습니다.</li><li>데모의 샘플 표준 문서와 샘플 코드는 이 데모를 위해 지어낸 것이며, 실제 표준이나 사내 코드가 아닙니다.</li></template>
+    <template class="refs-src"><li>1. Send AI agent telemetry (Amazon CloudWatch 사용 설명서) — <a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html">https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html</a></li><li>2. Add observability to your Amazon Bedrock AgentCore resources (Amazon Bedrock AgentCore 개발자 안내서) — <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html">https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html</a></li></template>
+  </section>
+</div></div></div>
+
+<div class="below">
+  <div class="controls">
+    <button id="prev" aria-label="이전 슬라이드">← 이전</button>
+    <button id="next" aria-label="다음 슬라이드">다음 →</button>
+    <button id="lang" class="lang" type="button" title="언어 · Language (E)"><span class="l-ko cur">한</span><span class="sep">|</span><span class="l-en">EN</span></button>
+    <button id="toggle-view" aria-pressed="false">읽기 보기 (R)</button>
+    <button id="toggle-notes" aria-pressed="false">노트 (N)</button>
+    <button id="fullscreen">전체 화면 (F)</button>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="panel refs-wrap none" id="refs-wrap">
+    <h2>각주</h2>
+    <ol class="refs" id="refs"></ol>
+  </div>
+  <div class="panel notes">
+    <h2>발표자 노트</h2>
+    <ul id="notes"></ul>
+  </div>
+</div>
+
+<!-- English map: {"text": {"<Korean innerHTML, whitespace-normalized>": "<English innerHTML>", ...}}.
+     Filled by scripts/inject-i18n.py from en.json; empty = no English, the 한|EN button hides itself. -->
+<script id="i18n-en" type="application/json">{"text":{}}</script>
+
+<script>
+(function () {
+  var W = 1280, H = 720;
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var stage = document.getElementById('stage'), frame = document.getElementById('frame');
+  var i = 0, step = 0, lang = 'ko', view = 'slide';
+  function $(id) { return document.getElementById(id); }
+
+  /* ── Stage: scale the 1280×720 canvas to the window (×4 at most in fullscreen, ×1 otherwise) ── */
+  function fit() {
+    var fs = document.body.classList.contains('fs');
+    var below = fs || window.innerHeight < 520 ? 0 : 90;   // a phone on its side: the slide takes the whole height, the controls scroll into view
+    var s = Math.min(window.innerWidth / W, (window.innerHeight - below) / H, fs ? 4 : 1);
+    s = Math.max(s, 0.25);
+    stage.style.transform = 'scale(' + s + ')';
+    frame.style.width = (W * s) + 'px';
+    frame.style.height = (H * s) + 'px';
+  }
+
+  /* ── Slides and click builds: data-step="n" shows at step n; hash #slide.step ── */
+  function maxStep(s) {
+    var m = 0; s.querySelectorAll('[data-step]').forEach(function (el) { m = Math.max(m, parseInt(el.dataset.step, 10) || 0); }); return m;
+  }
+  function applyStep() {
+    slides[i].querySelectorAll('[data-step]').forEach(function (el) { el.classList.toggle('on', (parseInt(el.dataset.step, 10) || 0) <= step); });
+    updateNav(); writeHash();
+  }
+  function writeHash() {   // #slide, or #slide.step once a build step is on: a copied link opens the same state
+    var h = '#' + (i + 1) + (view === 'slide' && step ? '.' + step : '');
+    if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h);
+  }
+  function updateNav() {   // 처음·끝에서 단추를 흐리게 (동작은 next/prev 가 이미 멈춤)
+    var atStart = i === 0 && step === 0, atEnd = i === slides.length - 1 && step >= maxStep(slides[i]);
+    document.getElementById('prev').setAttribute('aria-disabled', atStart ? 'true' : 'false');
+    document.getElementById('next').setAttribute('aria-disabled', atEnd ? 'true' : 'false');
+  }
+  function next() { if (step < maxStep(slides[i])) { step++; applyStep(); } else if (i < slides.length - 1) show(i + 1); }   // 끝 장의 마지막 단계에서는 멈춤
+  function prev() { if (step > 0) { step--; applyStep(); } else if (i > 0) show(i - 1, 99); }   // 첫 장의 0단계에서는 멈춤
+  function show(n, st) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    step = Math.max(0, Math.min(maxStep(slides[i]), st || 0)); applyStep();
+    slides.forEach(function (s, k) { s.classList.toggle('active', k === i); });
+    document.querySelectorAll('video').forEach(function (v) { if (!slides[i].contains(v)) v.pause(); });   // a video left behind stops
+    renderAside();
+    writeHash();
+  }
+  function renderAside() {
+    var s = slides[i], tpl = s.querySelector('template.notes-src'), rtpl = s.querySelector('template.refs-src');
+    $('notes').innerHTML = tpl ? tpl.innerHTML.trim() : '';
+    $('refs').innerHTML = rtpl ? rtpl.innerHTML.trim() : '';
+    $('refs-wrap').classList.toggle('none', !rtpl);
+    $('count').textContent = (i + 1) + ' / ' + slides.length + ' · ' + tr(s.dataset.title || '');
+  }
+
+  /* ── Language: Korean ⇄ English. The map's key is the Korean innerHTML of a leaf element (whitespace-normalized);
+     text is swapped in place on every leaf (notes templates included), plus <title>, img alt, aria-label and data-title.
+     Layout, steps and keys stay the same. URL ?lang=en wins over the remembered choice. ── */
+  var I18N = { text: {} };
+  try { var blk = $('i18n-en'); if (blk) I18N = JSON.parse(blk.textContent || '{}'); } catch (e) {}
+  if (!I18N.text) I18N.text = {};
+  var hasEn = Object.keys(I18N.text).length > 0;
+  var INLINE = { SPAN: 1, B: 1, BR: 1, A: 1, I: 1, EM: 1, STRONG: 1, SUP: 1, SUB: 1 };
+  function norm(h) { return h.replace(/\s+/g, ' ').trim(); }
+  function tr(ko) { return lang === 'en' ? (I18N.text[norm(ko)] || ko) : ko; }
+  var leaves = [], attrs = [];
+  function collect(root, si) {
+    if (!root || root.id === 'notes' || root.id === 'refs' || root.id === 'lang') return;
+    if (root.tagName === 'TEMPLATE') { collect(root.content, si); return; }
+    var kids = root.children || [], all = true, k;
+    for (k = 0; k < kids.length; k++) if (!INLINE[kids[k].tagName]) { all = false; break; }
+    if (all && (root.textContent || '').trim()) { leaves.push({ el: root, ko: root.innerHTML, slide: si }); return; }
+    for (k = 0; k < kids.length; k++) collect(kids[k], si);
+  }
+  slides.forEach(collect); collect(document.querySelector('.below'), -1);
+  attrs.push({ ko: document.title, tag: 'title', slide: -1, set: function (v) { document.title = v; } });
+  document.querySelectorAll('.slide img[alt], .slide [aria-label], .below [aria-label]').forEach(function (el) {
+    var a = el.hasAttribute('alt') ? 'alt' : 'aria-label', si = slides.indexOf(el.closest('.slide'));
+    attrs.push({ ko: el.getAttribute(a), tag: el.tagName + '[' + a + ']', slide: si, set: function (v) { el.setAttribute(a, v); } });
+  });
+  function setLang(l) {
+    lang = (l === 'en' && hasEn) ? 'en' : 'ko';
+    var en = lang === 'en';
+    leaves.forEach(function (x) { x.el.innerHTML = en ? (I18N.text[norm(x.ko)] || x.ko) : x.ko; });
+    attrs.forEach(function (a) { a.set(en ? (I18N.text[norm(a.ko)] || a.ko) : a.ko); });
+    document.documentElement.lang = lang;
+    var b = $('lang');
+    if (b) { b.querySelector('.l-ko').classList.toggle('cur', !en); b.querySelector('.l-en').classList.toggle('cur', en); }
+    applyStep(); renderAside();
+    try { localStorage.setItem('deck-lang', lang); } catch (e) {}
+    history.replaceState(null, '', location.pathname + (en ? '?lang=en' : '') + location.hash);
+  }
+  function toggleLang() { if (hasEn) setLang(lang === 'en' ? 'ko' : 'en'); }
+  var langBtn = $('lang');
+  if (langBtn) { if (hasEn) langBtn.onclick = toggleLang; else langBtn.style.display = 'none'; }
+
+  /* ── Touch and click (slide view): a click or tap on the slide = next; one finger across it = next / previous.
+     Links, buttons, players and anything marked data-noclick keep their own click. ── */
+  var OWN = 'a, button, input, select, textarea, video, audio, iframe, summary, label, [data-noclick]';
+  frame.addEventListener('click', function (e) {
+    if (view !== 'slide' || e.defaultPrevented || e.target.closest(OWN)) return;
+    if (window.getSelection && String(window.getSelection())) return;   // selecting text is not a click
+    next();
+  });
+  var tx = null, ty = 0;
+  frame.addEventListener('touchstart', function (e) { tx = e.touches.length === 1 ? e.touches[0].clientX : null; if (tx !== null) ty = e.touches[0].clientY; }, { passive: true });
+  frame.addEventListener('touchend', function (e) {
+    if (tx === null || view !== 'slide') return;
+    var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; tx = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) { if (dx < 0) next(); else prev(); }
+  }, { passive: true });
+
+  /* ── View: 'slide' (one slide scaled to the window) or 'read' (every slide on one scrolling page).
+     A screen under 700 px wide opens in the reading view; ?view=read / ?view=slide and the R key choose it. ── */
+  document.querySelectorAll('.slide .diag, .slide .fig, .slide .bridge, .slide [data-wide]').forEach(function (el) {   // data-wide: any other block laid out at canvas width
+    var w = document.createElement('div'); w.className = 'wide'; el.parentNode.insertBefore(w, el); w.appendChild(el);
+  });
+  var seen = window.IntersectionObserver ? new IntersectionObserver(function (es) {   // the slide crossing the middle of the screen is the current one
+    es.forEach(function (x) { if (x.isIntersecting && view === 'read') { i = slides.indexOf(x.target); step = maxStep(slides[i]); renderAside(); writeHash(); } });
+  }, { rootMargin: '-50% 0px -50% 0px' }) : null;
+  function setView(v, keepPlace) {
+    view = v === 'read' ? 'read' : 'slide';
+    document.body.classList.toggle('read', view === 'read');
+    $('toggle-view').setAttribute('aria-pressed', view === 'read' ? 'true' : 'false');
+    if (view === 'read') {
+      if (seen) slides.forEach(function (s) { seen.observe(s); });
+      if (keepPlace !== false) slides[i].scrollIntoView();
+      renderAside(); writeHash();
+    } else {
+      if (seen) seen.disconnect();
+      window.scrollTo(0, 0); fit(); show(i, 0);
+    }
+  }
+  function toggleView() { setView(view === 'read' ? 'slide' : 'read'); }
+  function wantedView() {
+    var q = new URLSearchParams(location.search).get('view');
+    return q === 'read' || q === 'slide' ? q : (window.matchMedia('(max-width: 700px)').matches ? 'read' : 'slide');
+  }
+
+  /* ── Notes, fullscreen, keys ── */
+  function toggleNotes() {
+    var on = document.body.classList.toggle('show-notes');
+    $('toggle-notes').setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  function toggleFs() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+  }
+  $('prev').onclick = prev;
+  $('next').onclick = next;
+  $('toggle-notes').onclick = toggleNotes;
+  $('toggle-view').onclick = toggleView;
+  $('fullscreen').onclick = toggleFs;
+  if (!document.querySelector('.slide template.notes-src')) $('toggle-notes').style.display = 'none';   // a deck published without its notes
+  document.addEventListener('fullscreenchange', function () {
+    document.body.classList.toggle('fs', !!document.fullscreenElement);
+    fit();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === ' ' && e.target.tagName === 'VIDEO') return;   // Space on a focused player plays or pauses it, the slide stays
+    if (e.key === 'r' || e.key === 'R') { toggleView(); return; }
+    if (view === 'read') { if (e.key === 'e' || e.key === 'E') toggleLang(); return; }   // the page scrolls; the keys are the browser's
+    if (['ArrowRight', 'PageDown', ' '].indexOf(e.key) >= 0) { e.preventDefault(); next(); }
+    else if (['ArrowLeft', 'PageUp'].indexOf(e.key) >= 0) { e.preventDefault(); prev(); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'n' || e.key === 'N') toggleNotes();
+    else if (e.key === 'f' || e.key === 'F') toggleFs();
+    else if (e.key === 'e' || e.key === 'E') toggleLang();
+  });
+  window.addEventListener('resize', fit);
+  function fromHash() {
+    var p = location.hash.slice(1).split('.'), n = (parseInt(p[0], 10) || 1) - 1;
+    if (view === 'read') { i = Math.max(0, Math.min(slides.length - 1, n)); slides[i].scrollIntoView(); renderAside(); }
+    else show(n, parseInt(p[1], 10) || 0);
+  }
+  window.addEventListener('hashchange', fromHash);
+
+  /* ── For tools (capture.py): every translatable string with its slide index, and the controls ── */
+  window.deck = {
+    show: show, setLang: setLang, setView: setView, view: function () { return view; },
+    keys: function () {
+      var out = leaves.map(function (x) { return { slide: x.slide, tag: x.el.tagName, cls: String(x.el.className || ''), key: norm(x.ko) }; });
+      attrs.forEach(function (a) { out.push({ slide: a.slide, tag: a.tag, cls: '', key: norm(a.ko) }); });
+      slides.forEach(function (s, k) { if (s.dataset.title) out.push({ slide: k, tag: 'data-title', cls: '', key: norm(s.dataset.title) }); });
+      return out;
+    }
+  };
+
+  fit();
+  fromHash();
+  if (wantedView() === 'read') setView('read');
+  var want = new URLSearchParams(location.search).get('lang'), saved = null;
+  try { saved = localStorage.getItem('deck-lang'); } catch (e) {}
+  if ((want || saved) === 'en') setLang('en');
+})();
+</script>
+</body>
+</html>

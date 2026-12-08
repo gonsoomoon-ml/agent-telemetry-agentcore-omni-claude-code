@@ -34,10 +34,11 @@ python3 demo_video/scripts/build.py --voice    # 클립, 카드, 음성, 릴, �
 ```bash
 # cloud-diagram 플러그인 2.5.0의 aws-diagram skill에 있는 scripts/pygen 폴더를 먼저 내보냅니다
 export CLOUD_DIAGRAM_PYGEN=<cloud-diagram 플러그인의 scripts/pygen 폴더>
-python3 $CLOUD_DIAGRAM_PYGEN/build.py demo_video/diagram --out demo_video/out/diagram --langs ko --strict --png --frames
-cd demo_video/out/diagram    # 영상이 쓰는 그림만 assets/로 옮깁니다
+python3 $CLOUD_DIAGRAM_PYGEN/build.py demo_video/diagram --out demo_video/out/diagram --langs ko,en --strict --png --frames
+cd demo_video/out/diagram    # 영상과 두 README가 쓰는 그림만 assets/로 옮깁니다
 cp architecture-ko.svg architecture-ko.png architecture-f1-ko.png architecture-f2-ko.png architecture-f3-ko.png \
-   chapter-1-f2-ko.png chapter-2-f2-ko.png chapter-3-f2-ko.png chapter-4-f2-ko.png chapter-5-f2-ko.png ../../assets/
+   chapter-1-f2-ko.png chapter-2-f2-ko.png chapter-3-f2-ko.png chapter-4-f2-ko.png chapter-5-f2-ko.png \
+   architecture-en.svg architecture-en.png ../../assets/
 ```
 
 ## 다시 만들려면 필요한 도구

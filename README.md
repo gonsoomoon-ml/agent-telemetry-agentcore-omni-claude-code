@@ -2,6 +2,10 @@
 
 **AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다**
 
+<!-- links:start -->
+한국어 | [English](README.en.md) | 웹 덱: 이 리포의 About에 있는 링크
+<!-- links:end -->
+
 AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입니다.
 
 ## 무엇을 보여 줍니까
@@ -12,6 +16,12 @@ AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입
 - Claude Code가 Omni에서 원인을 찾고, 코드를 고쳐 다시 배포하고, 같은 문제가 다시 생기면 알려 줄 경보를 만듭니다.
 
 샘플 데이터는 모두 지어낸 것입니다. 표준 문서(`agents/doc_agent/spec_docs.py`)와 사내 코드(`agents/code_agent/sample_repo/`의 C 소스)는 데모를 위해 만들었고, 실제 표준이나 회사의 코드가 아닙니다.
+
+<!-- video:start -->
+![데모 영상](demo_video/poster.png)
+<!-- video:end -->
+
+영상은 [demo_video/](demo_video/README.md)의 방법으로 만들었습니다. 영상은 웹 덱의 3장에서도 재생되고, 웹 덱의 링크는 이 리포의 About에 있습니다.
 
 ## 측정 결과
 
@@ -54,6 +64,13 @@ AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입
 - [uv](https://docs.astral.sh/uv/)(Python 패키지와 가상 환경을 관리하는 도구).
 - CloudWatch의 Transaction Search가 켜져 있어야 합니다([켜는 방법](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html)). 꺼져 있으면 스팬이 Omni에 들어오지 않아 측정 파일이 만들어지지 않습니다. 이 데모는 이 설정을 바꾸지 않습니다.
 - CloudWatch Omni 스페이스 하나. 데모는 스페이스를 만들지 않고 이미 있는 스페이스를 씁니다.
+- 스크립트를 실행하는 자격 증명에는 아래 API를 부를 권한이 필요합니다. `scripts/deploy.py`, `destroy.py`, `alert.py`, `invoke.py`, `measure.py`가 부르는 것을 코드(`telemetry_demo/`)에서 뽑은 목록이며, 정책으로 만들어 테스트하지는 않았습니다.
+  - Amazon S3: `s3:ListAllMyBuckets`, `s3:CreateBucket`, `s3:PutObject`, `s3:ListBucket`, `s3:DeleteObject`, `s3:DeleteBucket`
+  - IAM: `iam:GetRole`, `iam:CreateRole`, `iam:PutRolePolicy`, `iam:PassRole`(Runtime에 실행 역할을 넘깁니다), `iam:DeleteRolePolicy`, `iam:DeleteRole`
+  - AgentCore: `bedrock-agentcore:ListAgentRuntimes`, `bedrock-agentcore:CreateAgentRuntime`, `bedrock-agentcore:GetAgentRuntime`, `bedrock-agentcore:UpdateAgentRuntime`, `bedrock-agentcore:DeleteAgentRuntime`, `bedrock-agentcore:InvokeAgentRuntime`
+  - CloudWatch Logs: `logs:DescribeLogGroups`, `logs:DeleteLogGroup`
+  - CloudWatch Omni(boto3 클라이언트 `cloudwatchomni`, IAM 동작 이름을 확인하지 않아 API 이름으로 적습니다): `StartTelemetryQuerySession`, `StartTelemetryQuery`, `GetTelemetryQueryResults`, `StopTelemetryQuerySession`, `ListSpaces`, `ListAccessProfiles`, `CreateAlert`, `GetAlert`, `ListAlerts`, `DeleteAlert`
+  - AWS STS: `GetCallerIdentity`(계정 번호를 읽습니다)
 
 설정은 환경 변수로 넘깁니다. `.env.example`을 `.env`로 복사해 채우고 셸에 읽어 들입니다. `.env`는 git에 올라가지 않습니다.
 
@@ -97,9 +114,24 @@ uv run python scripts/destroy.py                           # 데모가 만든 �
 - `measure.py run`은 리포에 있는 측정 파일을 덮어씁니다. 다른 이름으로 남기려면 `--label`에 다른 이름을 줍니다(`compare`는 `before`와 `after`를 읽습니다).
 - `scripts/demo_state.py before`는 코드를 수정 전으로 되돌리고, `scripts/demo_state.py status`는 지금 상태를 출력합니다.
 - `scripts/alert.py delete`는 경보만 지웁니다. `destroy.py`도 경보를 지웁니다.
-- `scripts/destroy.py`는 묻지 않고 바로 지웁니다. 이름으로 찾아 지우므로(Runtime `agenttelemetry_*`, 역할 `agenttelemetry-*-agent`, 버킷 `agenttelemetry-code-*`, Runtime의 로그 그룹, 경보 `agenttelemetry-code-agent-input-tokens`) 같은 계정에서 다른 사람이 배포한 이 데모도 함께 지워집니다. 그래서 한 계정에는 이 데모를 한 벌만 배포합니다.
+- `scripts/destroy.py`는 묻지 않고 바로 지웁니다. 이름으로 찾아 지우므로(Runtime `agenttelemetry_*`, 역할 `agenttelemetry-*-agent`, 버킷 `agenttelemetry-code-*`, Runtime의 로그 그룹, 경보 `agenttelemetry-code-agent-input-tokens`) 같은 계정에서 다른 사람이 배포한 이 데모도 함께 지워집니다. 그래서 한 계정에는 이 데모를 한 벌만 배포합니다. `deck/publish.sh`로 게시한 웹 덱은 지우지 않습니다. 웹 덱을 지우는 방법은 [deck/README.md](deck/README.md)에 있습니다.
 - Claude Code가 플러그인의 도구로 다른 이름의 경보를 만들었다면 `destroy.py`는 그 경보를 지우지 않습니다. Omni에서 직접 지웁니다. 트레이스 데이터는 CloudWatch에 남습니다.
 - 경보에는 알림 채널을 연결하지 않습니다. 상태만 바뀝니다.
+- `scripts/set_links.py`는 이 리포를 공개한 사람이 쓰는 도구입니다. YouTube 영상의 주소는 이 README와 영어 README, 덱에 넣고, 리포의 주소는 덱에만 넣습니다(두 주소 모두 `links.json`에 함께 적힙니다). 덱의 주소는 리포의 파일에 적지 않고 이 리포의 About에 둡니다.
+
+## `deploy`가 만드는 것
+
+`us-west-2`에 아래 리소스가 생깁니다. 이름은 `telemetry_demo/config.py`에서 정합니다.
+
+| 리소스 | 이름 | 개수 |
+|---|---|---|
+| S3 버킷(코드 패키지) | `agenttelemetry-code-` + 임의의 10자 | 1 |
+| IAM 실행 역할 | `agenttelemetry-code-agent`, `agenttelemetry-doc-agent` | 2 |
+| AgentCore Runtime | `agenttelemetry_code_agent`, `agenttelemetry_doc_agent` | 2 |
+| CloudWatch 로그 그룹(Runtime이 로그를 쓰면서 만듦) | `/aws/bedrock-agentcore/runtimes/agenttelemetry_code_agent-`, `/aws/bedrock-agentcore/runtimes/agenttelemetry_doc_agent-`로 시작 | Runtime마다 |
+| CloudWatch Omni 경보(`alert.py create`가 만듦) | `agenttelemetry-code-agent-input-tokens` | 1 |
+
+모두 `destroy`가 지웁니다. 두 실행 역할 가운데 문서 에이전트의 역할만 코드 에이전트의 Runtime을 호출할 권한을 받습니다.
 
 ## Claude Code로 따라 하기
 
@@ -140,3 +172,7 @@ Claude Sonnet 5.5의 Anthropic API 정가인 입력 100만 토큰당 2달러, �
 위 명령 순서를 그대로 따르면 문제의 질문을 수정 전 상태로 6번(`invoke.py --all`에서 1번, `measure.py run`에서 5번) 보내므로 모델 비용이 약 10달러입니다. 수정 전 한 번 실행은 1분 안에 입력 토큰 약 78만 개를 읽습니다. 이 모델의 Amazon Bedrock 분당 토큰 할당량이 낮으면 요청이 제한(throttling)됩니다.
 
 정가로 낸 추정치입니다. 실제로 적용되는 가격은 Amazon Bedrock 가격 페이지에서 확인합니다. Runtime, CloudWatch, S3의 비용은 따로 듭니다. 다 본 뒤에는 `scripts/destroy.py`로 데모가 만든 것을 지웁니다.
+
+## 라이선스
+
+이 리포는 MIT No Attribution(MIT-0) 라이선스로 배포합니다([LICENSE](LICENSE)).
