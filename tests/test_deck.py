@@ -4,7 +4,9 @@ its output and stops without the deck-web skill folder."""
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,7 +35,7 @@ def test_the_results_slide_says_the_measured_medians():
     b, a = (json.loads((REPO / f"measurements/{x}.json").read_text())["median"] for x in ("before", "after"))
     s = slides(HTML)[3]
     for m in (b, a):
-        assert f"{m['trace_seconds']:.1f}" in s and f"{m['total_tokens']:,}" in s and str(int(m["tool_calls"])) in s
+        assert f"{m['trace_seconds']:.1f}" in s and f"{m['total_tokens']:,}" in s      # tool calls: the row test below
     assert f"{round((b['total_tokens'] - a['total_tokens']) / b['total_tokens'] * 100)}%" in s and f"{int(b['runs'])}번" in s
 
 
@@ -73,6 +75,7 @@ def test_the_copies_match_their_sources():
 
 def test_the_player_and_the_repo_link_can_be_found():
     player = re.search(r'<div id="player">(.*?)</div>', HTML, re.S).group(1)
+    assert not re.search(r"<track[^>]*\bdefault\b", player)      # the video has burned-in captions: the track starts off
     assert HTML.count('id="player"') == 1 and HTML.count('id="repo-link"') == 1
     assert ('<video' in player and 'poster="poster.png"' in player) or \
         ('<iframe' in player and 'referrerpolicy="strict-origin-when-cross-origin"' in player)
@@ -83,21 +86,81 @@ def test_the_deck_holds_no_private_values():
         assert not re.search(r"\d{12}|\d{4}-\d{4}-\d{4}|/home/|[\w.+-]+@[\w-]+\.\w+|\.app\.aws|AKIA|ASIA", (REPO / p).read_text()), p
 
 
-def test_publish_masks_its_output_and_owns_its_bucket():
+def test_publish_owns_its_bucket():
     sh = (REPO / "deck/publish.sh").read_text()
-    assert "SITE=agenttelemetry-deck" in sh and "[0-9]{12}" in sh and "<ACCOUNT>" in sh and "set -euo pipefail" in sh
+    assert "SITE=agenttelemetry-deck" in sh and "REGION=us-west-2" in sh and "set -euo pipefail" in sh
     assert not "agenttelemetry-deck-".startswith(config.BUCKET_PREFIX)
     assert subprocess.run(["bash", "-n", str(REPO / "deck/publish.sh")]).returncode == 0
-    upload, invalidate = sh.index("aws s3 cp"), sh.index('create-invalidation --distribution-id "$DIST" --paths "/video/*"')
-    assert upload < invalidate                 # the videos are invalidated after they are uploaded
 
 
-def test_publish_takes_a_relative_skill_folder():
-    sh = (REPO / "deck/publish.sh").read_text()
-    assert sh.index('DECK_WEB=$(cd "$DECK_WEB" && pwd)') < sh.index('cd "$(dirname "$0")/.."')
-    r = subprocess.run(["bash", str(REPO / "deck/publish.sh")], env={"PATH": os.environ["PATH"], "DECK_WEB": "no-such-folder"},
-                       capture_output=True, text=True)
-    assert r.returncode == 2 and "DECK_WEB" in (r.stdout + r.stderr)
+# Stand-ins for the deck-web deploy script and the AWS CLI: each prints the stand-in account number on stdout and stderr,
+# the way a bucket name or an AccessDenied message would, and fails when the test asks it to. No AWS is called.
+STUB_DEPLOY = """#!/usr/bin/env bash
+echo "deploy $*"
+echo "creating bucket $1-123456789012 ($3)"
+echo "AccessDenied: arn:aws:iam::123456789012:user/stand-in" >&2
+[ -n "${STUB_DEPLOY_FAIL:-}" ] && exit 7
+echo "URL  https://deck.example.com/   (3-5 min to propagate)"
+"""
+STUB_AWS = """#!/usr/bin/env bash
+echo "$*" >> "$STUB_LOG"
+echo "note for arn:aws:iam::123456789012:user/stand-in" >&2      # every call, also those inside $(...)
+case "$1 $2" in
+  "sts get-caller-identity") echo 123456789012 ;;
+  "s3 cp") echo "upload: arn:aws:iam::123456789012:user/stand-in" >&2; [ -n "${STUB_AWS_FAIL:-}" ] && exit 254 ;;
+  "cloudfront list-distributions") echo EDISTSTANDIN ;;
+  "cloudfront create-invalidation") echo "IINVSTANDIN 123456789012"; echo "note 123456789012" >&2 ;;
+esac
+exit 0
+"""
+
+
+def publish(tmp_path, videos=(), html=HTML, **env):
+    """Run a copy of deck/publish.sh in a scratch repo with the stubs; DECK_WEB is given relative to the working folder."""
+    repo, skill, bin_ = tmp_path / "repo", tmp_path / "skill", tmp_path / "bin"
+    for folder in (repo / "deck/web/video", skill / "scripts", bin_):
+        folder.mkdir(parents=True, exist_ok=True)
+    (repo / "deck/publish.sh").write_text((REPO / "deck/publish.sh").read_text())
+    (repo / "deck/web/index.html").write_text(html)
+    for name in videos:
+        (repo / "deck/web/video" / name).write_bytes(b"stand-in")
+    (skill / "scripts/deploy-s3-cloudfront.sh").write_text(STUB_DEPLOY)
+    (bin_ / "aws").write_text(STUB_AWS)
+    (bin_ / "aws").chmod(0o755)
+    log = tmp_path / "aws.log"
+    log.write_text("")
+    r = subprocess.run(["bash", "repo/deck/publish.sh"], cwd=tmp_path, capture_output=True, text=True, timeout=60,
+                       env={"PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "DECK_WEB": "skill", "STUB_LOG": str(log), **env})
+    return r, r.stdout + r.stderr, log.read_text().splitlines()
+
+
+def test_publish_masks_everything_and_uploads_the_videos_before_their_invalidation(tmp_path):
+    r, out, calls = publish(tmp_path, videos=("v.mp4", "v.vtt", "notes.txt"))
+    assert r.returncode == 0, out
+    assert not re.search(r"\d{12}", out) and "<ACCOUNT>" in out, out
+    assert "URL  https://deck.example.com/" in out and "uploaded video/v.mp4" in out and "uploaded video/v.vtt" in out
+    assert "deploy agenttelemetry-deck deck/web us-west-2" in out           # the relative skill folder was found after the cd
+    cps = [c for c in calls if c.startswith("s3 cp")]
+    assert len(cps) == 2 and "--content-type video/mp4" in cps[0] and "--content-type text/vtt" in cps[1]
+    inval = [k for k, c in enumerate(calls) if c.startswith("cloudfront create-invalidation") and "/video/*" in c]
+    assert inval and max(calls.index(c) for c in cps) < inval[0]           # the videos are invalidated after they are uploaded
+    assert "warning" not in out
+
+
+@pytest.mark.parametrize("case, env, status", [("the deploy script fails", {"STUB_DEPLOY_FAIL": "1"}, 7),
+                                               ("an upload fails", {"STUB_AWS_FAIL": "1"}, 254)])
+def test_publish_masks_a_failure_and_keeps_its_status(tmp_path, case, env, status):
+    r, out, _ = publish(tmp_path, videos=("v.mp4",), **env)
+    assert r.returncode == status, (case, out)
+    assert not re.search(r"\d{12}", out) and "<ACCOUNT>" in out, (case, out)
+    assert ("URL  https://deck.example.com/" in out) == (case == "an upload fails")
+
+
+def test_publish_warns_when_the_player_has_no_file(tmp_path):
+    r, out, calls = publish(tmp_path, html='<div id="player"><video controls></video></div>')
+    assert r.returncode == 0 and "warning:" in out and "deck/web/video/" in out and calls == []
+    r, out, _ = publish(tmp_path / "yt", html='<div id="player"><iframe src="x"></iframe></div>')
+    assert r.returncode == 0 and "warning" not in out
 
 
 def test_publish_stops_without_the_skill_folder():
@@ -110,3 +173,94 @@ def test_every_change_is_computed_from_the_files():
     s = slides(HTML)[3]
     for k in ("trace_seconds", "total_tokens", "tool_calls"):
         assert f"{round((b[k] - a[k]) / b[k] * 100)}% 감소" in s, k
+
+
+# The player test drives the deck in headless Chromium. Python Playwright may live outside this project's environment
+# (it is not a dependency): the check runs in the first of this Python and the python3 programs on PATH (in PATH
+# order; `uv run` puts the project's own first) that can import it.
+PLAYER_CHECK = r"""
+import json, sys
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    try:
+        browser = p.chromium.launch()
+    except Exception as e:
+        print(json.dumps({"skip": "Playwright's Chromium does not start: " + str(e).strip().splitlines()[0]}))
+        raise SystemExit(0)
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    page.route("**/*", lambda r: r.continue_() if r.request.url.startswith("file:") else r.abort())   # nothing leaves the machine
+    page.add_init_script("window.__paused = []; HTMLMediaElement.prototype.pause = function () {"
+                         " var s = this.closest('.slide'); window.__paused.push(s ? s.dataset.title : ''); };")
+    active = lambda: page.evaluate("document.querySelector('.slide.active').dataset.title")
+    page.goto(sys.argv[1] + "#3")
+    out = {"start": active()}
+    page.click("#next")
+    out["after_next"], out["paused"] = active(), page.evaluate("window.__paused")
+    page.click("#prev")
+    out["back"] = active()
+    page.focus("video")
+    page.keyboard.press("Space")
+    out["after_space"] = active()
+    browser.close()
+print(json.dumps(out))
+"""
+
+
+def python_with_playwright() -> str:
+    on_path = (shutil.which("python3", path=d) for d in os.environ.get("PATH", "").split(os.pathsep) if d)
+    for py in dict.fromkeys(p for p in (sys.executable, *on_path) if p):
+        if subprocess.run([py, "-c", "import playwright.sync_api"], capture_output=True).returncode == 0:
+            return py
+    pytest.skip("needs Python Playwright and its Chromium (pip install playwright; playwright install chromium)")
+
+
+def test_leaving_the_video_slide_pauses_the_video_and_space_stays_with_the_player(tmp_path):
+    if "<video" not in HTML:
+        pytest.skip("the deck holds the YouTube player, not the <video>")
+    py = python_with_playwright()
+    (tmp_path / "index.html").write_text(HTML, encoding="utf-8")
+    r = subprocess.run([py, "-c", PLAYER_CHECK, (tmp_path / "index.html").as_uri()], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-2000:]
+    seen = json.loads(r.stdout.strip().splitlines()[-1])
+    if "skip" in seen:
+        pytest.skip(seen["skip"])
+    assert seen["start"] == "영상" and seen["after_next"] == "결과" and seen["back"] == "영상", seen
+    assert "영상" in seen["paused"], seen                  # 다음 paused slide 3's video
+    assert seen["after_space"] == "영상", seen             # Space on the focused player is the player's key
+
+
+# The video's names and chapters as demo_video/scripts/build.py makes them, read as text (nothing is imported). A
+# stranger may delete demo_video/: then there is nothing to compare with.
+BUILD = REPO / "demo_video/scripts/build.py"
+
+
+def build_source() -> str:
+    if not BUILD.exists():
+        pytest.skip("no demo_video folder in this checkout")
+    return BUILD.read_text(encoding="utf-8")
+
+
+def test_the_deck_plays_the_reel_the_build_names():
+    src = build_source()
+    template = re.search(r'def reel_file\(reel: str, lang: str\) -> str:\s*return f"([^"]+)"', src).group(1)
+    reel = re.search(r'^REELS = \{"(\w+)"', src, re.M).group(1)
+    lang = re.search(r'^VOICES = \{"(\w+)"', src, re.M).group(1)
+    assert 'f"{reel_file(reel, lang)}-voice{ext}"' in src                  # the narrated reel's .mp4 and .srt
+    name = template.replace("{reel}", reel).replace("{lang}", lang) + "-voice"
+    for text in (HTML, (REPO / "tests/test_links.py").read_text(), (REPO / "deck/README.md").read_text()):
+        assert f"video/{name}.mp4" in text and f"video/{name}.vtt" in text
+    assert set(re.findall(r"video/([\w-]+)\.(?:mp4|vtt)", HTML)) == {name}
+    readme = (REPO / "deck/README.md").read_text()                          # the copy and the .vtt come from the build's files
+    assert f"demo_video/out/reels/{name}.mp4" in readme and f"demo_video/out/reels/{name}.srt" in readme
+
+
+def test_the_video_slide_lists_the_build_chapters():
+    import ast
+    chapters = ast.literal_eval(re.search(r"^CHAPTERS = (\{.*\})$", build_source(), re.M).group(1))
+    note = re.search(r"<li>영상은 [^<]*</li>", slides_html()[2]).group(0)
+    numbered = [v for k, v in sorted(chapters.items()) if k]                  # chapter 0 is the intro, not a numbered one
+    assert note == f"<li>영상은 다섯 장입니다: {', '.join(numbered)}.</li>" and len(numbered) == 5
+
+
+def slides_html() -> list[str]:
+    return re.findall(r'<section class="slide[^"]*"[^>]*>(.*?)</section>', HTML, flags=re.S)

@@ -205,7 +205,7 @@
   <section class="slide" data-title="영상">
     <p class="rail">구성 · <b>데모</b> · 결과 · 시작</p>
     <h2>데모 영상: <span class="p1">느린 질문 하나</span>를 찾아서 고칩니다</h2>
-    <div id="player"><video controls preload="metadata" poster="poster.png"><source src="video/agent-telemetry-main-ko-voice.mp4" type="video/mp4"><track kind="subtitles" srclang="ko" label="한국어" src="video/agent-telemetry-main-ko-voice.vtt" default></video></div>
+    <div id="player"><video controls preload="metadata" poster="poster.png"><source src="video/agent-telemetry-main-ko-voice.mp4" type="video/mp4"><track kind="subtitles" srclang="ko" label="한국어" src="video/agent-telemetry-main-ko-voice.vtt"></video></div>
     <div class="foot">
       <p>콘솔에서 알아채고, CloudWatch Omni에서 추적하고, Claude Code로 원인을 묻고 고칩니다</p>
       <p><span class="k">한국어 내레이션과 자막</span></p>
@@ -308,6 +308,7 @@
     i = Math.max(0, Math.min(slides.length - 1, n));
     step = Math.max(0, Math.min(maxStep(slides[i]), st || 0)); applyStep();
     slides.forEach(function (s, k) { s.classList.toggle('active', k === i); });
+    document.querySelectorAll('video').forEach(function (v) { if (!slides[i].contains(v)) v.pause(); });   // a video left behind stops
     renderAside();
     writeHash();
   }
@@ -424,6 +425,7 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === ' ' && e.target.tagName === 'VIDEO') return;   // Space on a focused player plays or pauses it, the slide stays
     if (e.key === 'r' || e.key === 'R') { toggleView(); return; }
     if (view === 'read') { if (e.key === 'e' || e.key === 'E') toggleLang(); return; }   // the page scrolls; the keys are the browser's
     if (['ArrowRight', 'PageDown', ' '].indexOf(e.key) >= 0) { e.preventDefault(); next(); }
