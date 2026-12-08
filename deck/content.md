@@ -7,6 +7,8 @@
 - 에이전트 텔레메트리 (Agent Telemetry)
 - AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다
 - 며칠이 몇 분이 됐습니다. 그런데 어떤 질문은 아직 느리고 비쌉니다. 그 몇 분 안을 들여다봅니다.
+- Gonsoo Moon · Sr. AI/ML Specialist Solutions Architect, AWS
+- 2026-12-08
 
 ## 2. 구성
 

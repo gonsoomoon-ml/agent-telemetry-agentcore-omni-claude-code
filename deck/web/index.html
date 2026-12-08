@@ -121,6 +121,8 @@
   .cover h1 .c1 { color: var(--coral); }
   .cover .sub { margin-top: 20px; font-size: var(--mid); color: var(--text); }
   .cover .line { margin-top: 48px; padding-top: 22px; border-top: 1px solid var(--hair); max-width: 980px; color: var(--muted); }
+  .cover .by { position: absolute; left: var(--pad-x); bottom: 48px; color: var(--muted); line-height: 1.6; }   /* presenter and date: the body size, at the bottom */
+  .cover .by b { color: var(--text); font-weight: 700; }
 
   /* Controls and the reading area under the slide (hidden in fullscreen — every toggle also has a key) */
   .below { max-width: 1280px; margin: 0 auto; padding: 12px 16px 48px; }
@@ -167,6 +169,7 @@
   body.read .steps li { gap: 18px; padding: 14px 2px; }
   body.read .repo { margin-top: 24px; }
   body.read .cover .line { margin-top: 28px; }
+  body.read .cover .by { position: static; margin-top: 28px; }
   body.read .src { margin-top: 18px; }
   body.read #player { width: 100%; height: auto; aspect-ratio: 16 / 9; }
   body.read .wide { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 14px; padding-bottom: 6px; }
@@ -184,11 +187,15 @@
 </head>
 <body>
 <div class="viewport"><div class="frame" id="frame"><div class="stage" id="stage">
-  <!-- 1 · Cover: the title, the subtitle and one line. cover.png is a 1280×720 capture of this slide. -->
+  <!-- 1 · Cover: the title, the subtitle, one line, and the presenter with the date at the bottom. cover.png is a 1280×720 capture of this slide. -->
   <section class="slide cover" data-title="제목">
     <h1><span class="c1">에이전트 텔레메트리</span> (Agent Telemetry)</h1>
     <p class="sub">AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다</p>
     <p class="line">며칠이 몇 분이 됐습니다. 그런데 어떤 질문은 아직 느리고 비쌉니다. 그 몇 분 안을 들여다봅니다.</p>
+    <div class="by">
+      <p><b>Gonsoo Moon</b> · Sr. AI/ML Specialist Solutions Architect, AWS</p>
+      <p>2026-12-08</p>
+    </div>
   </section>
 
   <!-- 2 · Architecture: the figure whole, as wide as the content (layout: figure). -->
