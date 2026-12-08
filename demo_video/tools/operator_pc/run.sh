@@ -18,9 +18,11 @@
 # of the working copy are the paths Claude Code sees.
 # Every command in the operator's home runs with an environment made by env -i (operator_env): PATH, HOME=<the
 # operator's home>, LANG, TERM, PS1 and the paths of this PC's AWS files, nothing else: no AWS key is ever passed by
-# value (it would show in ttyd's command line, its log and env on screen), so run.sh stops when one is set. So the
-# screen shows neither this PC's user name nor its host name, and Claude Code reads only the operator's ~/.claude,
-# never the recording person's. The deploys, the state file and Claude Code's change all happen in the working copy;
+# value (it would show in ttyd's command line, its log and env on screen), so run.sh stops when one is set. So neither
+# the environment nor the prompt holds this PC's user name or host name, and Claude Code reads only the operator's
+# ~/.claude, never the recording person's. This is no guarantee for the screen: the operator's home lies under the real
+# home folder, so a full path that a program prints still holds that folder's name (the text check of record.sh notes
+# such a line without failing the take; each take's text is to be read). The deploys, the state file and Claude Code's change all happen in the working copy;
 # the repo itself stays as it is.
 set -euo pipefail
 

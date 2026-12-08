@@ -4,7 +4,7 @@
 
 Assumes the read-only role DEMO_RECORDER_ROLE (default omni-demo-recorder) of this server's account for one hour,
 asks the AWS federation endpoint for a sign-in token and writes the console sign-in link to
-demo_video/out/session/console-login.txt (mode 600, git-ignored). demo_video/tools/omni_session.mjs opens it, signs
+demo_video/out/session/console-login.txt (mode 600, in a folder of mode 700, git-ignored). demo_video/tools/omni_session.mjs opens it, signs
 in to CloudWatch Omni through it, saves the session and deletes the link. Prints only "ok" and when the role session
 ends; never the link, the token or the account. Region us-west-2.
 """
@@ -52,6 +52,7 @@ def write_link(folder: Path, creds: dict | None = None) -> Path:
     link = (f"{FEDERATION}?Action=login&Issuer=demo-video&Destination={urllib.parse.quote_plus(DESTINATION)}"
             f"&SigninToken={urllib.parse.quote_plus(signin_token(creds))}")
     folder.mkdir(parents=True, exist_ok=True)
+    os.chmod(folder, 0o700)                        # the session folder is its owner's alone, made now or before
     path = folder / LINK
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:

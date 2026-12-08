@@ -11,3 +11,4 @@ def test_readme_names_every_script_and_stays_short():
     assert "aws-core@claude-plugins-official" in text
     assert all(f"prompts/{p.name}" in text for p in (REPO / "prompts").glob("*.md"))
     assert "에이전트 텔레메트리 (Agent Telemetry)" in text.splitlines()[0]
+

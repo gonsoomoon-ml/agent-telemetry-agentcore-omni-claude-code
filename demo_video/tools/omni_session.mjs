@@ -5,8 +5,10 @@
 // console's federated session. Continue opens a tab that may land on another endpoint of the same Omni domain (a
 // custom endpoint, whose name is a private word): the session holds there, so that origin is where the takes go.
 // Writes demo_video/out/session/state.json (cookies and localStorage of both, and `omni`, the signed-in Omni origin;
-// mode 600) for lib/session.mjs and deletes the link. Prints no link, token, cookie, host or account; on a failure one line
-// with the page's path. The role session lasts one hour: run both tools again when it ends.
+// mode 600) for lib/session.mjs and deletes the link, on every way out of its own (a missing setting or a failure too:
+// a link is used once). A kill signal while the browser is open leaves the link file: delete it by hand then. Prints
+// no link, token, cookie, host or account; on a failure one line with the page's path. The role session lasts one
+// hour: run both tools again when it ends.
 // Needs OMNI_HOST and PLAYWRIGHT_ROOT (a folder with node_modules/playwright).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,16 +21,20 @@ const stateFile = path.join(folder, 'state.json');
 const AGAIN = 'run demo_video/tools/console_login.py first';
 
 function stop(message) { console.log(message); process.exitCode = 1; }
+/** The sign-in link is a credential: it goes on every way out of this script's own, used or not. */
+const forget = () => fs.rmSync(linkFile, { force: true });
+function quit(message, code) { stop(message); forget(); process.exit(code); }
 
 const host = process.env.OMNI_HOST;
 const root = process.env.PLAYWRIGHT_ROOT;
-if (!host) { stop('OMNI_HOST must name the CloudWatch Omni host'); process.exit(2); }
+if (!host) quit('OMNI_HOST must name the CloudWatch Omni host', 2);
 if (!root || !fs.existsSync(path.join(root, 'node_modules', 'playwright'))) {
-  stop('PLAYWRIGHT_ROOT must name a folder with node_modules/playwright'); process.exit(2);
+  quit('PLAYWRIGHT_ROOT must name a folder with node_modules/playwright', 2);
 }
 if (!fs.existsSync(linkFile)) { stop(`no console sign-in link (demo_video/out/session/console-login.txt): ${AGAIN}`); process.exit(1); }
 const omniUrl = /^https?:\/\//.test(host) ? host.replace(/\/+$/, '') : `https://${host}`;
-const omniHost = new URL(omniUrl).host;
+let omniHost = '';
+try { omniHost = new URL(omniUrl).host; } catch { quit('OMNI_HOST is not a host name', 2); }
 const omniParent = omniHost.split('.').slice(1).join('.');
 const isOmni = u => u.host === omniHost || u.host.endsWith(`.${omniParent}`);
 
@@ -42,9 +48,10 @@ function where(page) {
   } catch { return 'no page'; }
 }
 
-const { chromium } = createRequire(path.join(path.resolve(root), 'noop.js'))('playwright');
-const browser = await chromium.launch({ headless: true });
+let browser = null;
 try {
+  const { chromium } = createRequire(path.join(path.resolve(root), 'noop.js'))('playwright');
+  browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   const page = await context.newPage();
   // 1) the console, signed in through the federation link
@@ -89,6 +96,6 @@ try {
 } catch (error) {
   stop(`no session saved: ${String(error.message).split('\n')[0].replace(new RegExp(`[\\w.-]*${omniParent.replaceAll('.', '\\.')}`, 'g'), '<omni>').replace(/[0-9]{12}/g, '<account>').slice(0, 300)}`);
 } finally {
-  await browser.close();
-  fs.rmSync(linkFile, { force: true });   // the link is a credential: used once, then gone
+  await browser?.close();
+  forget();                                // the link is a credential: used once, then gone
 }
