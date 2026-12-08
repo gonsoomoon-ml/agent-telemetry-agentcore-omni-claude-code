@@ -45,12 +45,12 @@
 - 구성 · 데모 · 결과 · 시작
 - 여러분의 에이전트 하나로 PoC를 시작합니다
 - 리포를 받아 그대로 돌려 봅니다
-- deploy, invoke, measure 순서로 같은 결과를 다시 만듭니다.
 - 에이전트 하나를 Runtime에 올립니다
-- 내용 기록, 환경 이름, Transaction Search 설정을 함께 넣습니다.
 - 느린 질문 하나를 따라갑니다
-- 콘솔에서 알아채고, Omni에서 추적하고, Claude Code로 원인을 묻습니다.
 - agent-telemetry-agentcore-omni-claude-code
+> 노트: 1단계: deploy, invoke, measure 순서로 같은 결과를 다시 만듭니다.
+> 노트: 2단계: 내용 기록, 환경 이름, Transaction Search 설정을 함께 넣습니다.
+> 노트: 3단계: 콘솔에서 알아채고, Omni에서 추적하고, Claude Code로 원인을 묻습니다.
 > 노트: 내용 기록: AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true로 두어야 모델의 입력과 출력, 도구 호출의 내용이 스팬에 남습니다.
 > 노트: 환경 이름: OTEL_RESOURCE_ATTRIBUTES에 deployment.environment.name을 넣으면 Omni가 환경별로 나눠 보여 줍니다.
 > 노트: Transaction Search: 트레이스를 받는 계정과 리전에서 켭니다. 켜기 전에 보낸 트레이스는 검색되지 않습니다.
