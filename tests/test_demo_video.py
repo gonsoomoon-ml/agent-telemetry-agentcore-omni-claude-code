@@ -289,6 +289,15 @@ def test_video_readme_says_what_was_hidden_and_what_each_tool_is_for():
     # here, not in test_readme.py: this module is skipped in a checkout without demo_video/
     text = (VIDEO / "README.md").read_text()
     assert all(w in text for w in ("demo-video", "Playwright", "ttyd", "ffmpeg", "Polly", "aws-core", "가렸습니다", "4배", "잘라"))
+    # every tool a rebuild or a new take needs, the figures' generator and its version, the subtitle file
+    assert all(w in text for w in ("Node.js", "jq", "perl", "curl", "uv", "AWS CLI", "Pillow", "Claude Code CLI",
+                                   "cloud-diagram", "2.5.0", "$CLOUD_DIAGRAM_PYGEN/build.py", "DEMO_RECORDER_ROLE"))
+    # what the filmed Claude Code could do without asking, read from its settings
+    settings = json.loads((VIDEO / "tools/operator_pc/settings.json").read_text())
+    assert "dontAsk" in text and all(rule in text for rule in ("mcp__plugin_aws-core_aws-mcp", "Edit(./tests/**)",
+                                                               "Bash(uv run pytest:*)"))
+    assert all(rule in settings["permissions"]["allow"] for rule in ("mcp__plugin_aws-core_aws-mcp", "Edit(./tests/**)"))
+    assert "/home/" not in text and "private-words.txt" in text and "600" in text
 
 
 def test_the_demo_does_not_depend_on_the_video_folder():
