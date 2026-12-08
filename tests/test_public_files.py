@@ -90,3 +90,9 @@ def test_license_and_links_file():
     assert "MIT No Attribution" in (REPO / "LICENSE").read_text()
     links = json.loads((REPO / "links.json").read_text())      # addresses are filled in by scripts/set_links.py
     assert set(links) == {"repo", "video"} and all(isinstance(v, str) for v in links.values())
+
+
+def test_readme_pictures_and_relative_links_exist():
+    for p in (KO, EN):
+        for target in re.findall(r"\]\((?!https?://|#)([^)#]+)", p.read_text()):
+            assert (REPO / target).exists(), f"{p.name}: {target}"

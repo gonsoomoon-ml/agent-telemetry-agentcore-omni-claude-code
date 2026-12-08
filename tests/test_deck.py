@@ -67,7 +67,7 @@ def test_numbers_stay_on_the_results_slide():
 
 
 def test_the_copies_match_their_sources():
-    for name, src in (("architecture-ko.png", "demo_video/assets/architecture-ko.png"),):      # Task 4 adds poster.png
+    for name, src in (("architecture-ko.png", "demo_video/assets/architecture-ko.png"), ("poster.png", "demo_video/poster.png")):
         assert (REPO / "deck/web" / name).read_bytes() == (REPO / src).read_bytes()
 
 
