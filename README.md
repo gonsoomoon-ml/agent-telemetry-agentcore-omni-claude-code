@@ -40,23 +40,14 @@ https://youtu.be/ybavH_hyQBE
 
 ## 구성
 
-```
- 엔지니어
-    │ 설계 질문 전달
-    ▼
-┌──────────────────────────┐   코드 에이전트 호출   ┌──────────────────────────┐
-│ 문서 에이전트 (Runtime)   │ ───────────────────▶ │ 코드 에이전트 (Runtime)   │
-│  · 표준 문서 조회         │ ◀─────────────────── │  · 사내 코드 파일 읽기    │
-└───────────┬──────────────┘     구현 위치 반환     └───────────┬──────────────┘
-            │ 모델 호출                                         │ 모델 호출
-            └────────────▶  Amazon Bedrock (Claude Sonnet 5.5) ◀┘
+![데모의 구성도](demo_video/assets/architecture-ko.png)
 
-  두 Runtime ── 스팬 전송(자동 계측) ──▶ CloudWatch
-                                          ├─ 콘솔 GenAI Observability   운영자가 알아챔
-                                          └─ CloudWatch Omni            운영자가 추적
-                                                 ▲ 스팬 조회, 경보 생성
-                                          Claude Code + Omni skills     개발자가 원인을 묻고 고침
-```
+1. 엔지니어가 설계 질문을 문서 에이전트에 전달하고, 문서 에이전트는 표준 문서를 조회합니다.
+2. 문서 에이전트가 코드 에이전트를 호출하고, 코드 에이전트는 사내 코드를 조회해 구현 위치를 돌려줍니다.
+3. 두 에이전트는 Amazon Bedrock의 모델(Claude Sonnet 5.5)을 호출합니다.
+4. 두 Runtime은 스팬을 CloudWatch로 전송합니다(자동 계측). 운영자는 콘솔의 GenAI Observability에서 어느 에이전트가 토큰과 비용을 많이 쓰는지 알아채고, CloudWatch Omni에서 추적하고 비교하고 경보를 겁니다.
+5. 개발자는 Claude Code에 aws-core 플러그인의 Omni skills로 원인을 묻습니다. Claude Code가 Omni에서 스팬을 조회하고 경보를 만듭니다.
+6. Claude Code가 코드 에이전트를 고치고 수정본을 배포합니다.
 
 ## 준비물
 
