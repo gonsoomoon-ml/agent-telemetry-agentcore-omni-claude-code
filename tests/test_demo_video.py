@@ -182,6 +182,42 @@ def test_the_architecture_is_in_the_reel_as_steps_and_chapter_pictures():
     assert Path(build.figure_segments("fig-ch2", "ko", voiced=False)[0]["image"]).name == "chapter-2-f2-ko.png"
 
 
+def test_the_results_card_shows_the_measured_medians_before_the_closing_card():
+    # the numbers on the card are the medians of measurements/ (five runs each), none typed from memory; the card
+    # comes just before the closing card, whose narration no longer has to carry them alone
+    assert build.REELS["main"][-2:] == ["card-results", "card-closing"]
+    before, after = (json.loads((REPO / "measurements" / f"{n}.json").read_text())["median"] for n in ("before", "after"))
+
+    def fall(key: str) -> int:
+        return round(100 * (1 - after[key] / before[key]))
+    card = build.SPEC["cards"]["ko"]["card-results"]
+    assert card["rows"] == [
+        f"시간은 {before['trace_seconds']:.1f}초에서 {after['trace_seconds']:.1f}초로 {fall('trace_seconds')}% 줄어듭니다",
+        f"토큰은 {before['total_tokens']:,}개에서 {after['total_tokens']:,}개로 {fall('total_tokens')}% 줄어듭니다",
+        f"도구 호출은 {before['tool_calls']}번에서 {after['tool_calls']}번으로 {fall('tool_calls')}% 줄어듭니다"]
+    assert before["runs"] == after["runs"] == 5 and "다섯 번" in card["title"] and "다섯 번" in card["say"]
+
+
+def test_the_build_asks_the_plugin_for_an_opaque_caption_box_and_thin_boxes(tmp_path, monkeypatch):
+    # a caption hides the screen's text under it, and a box around one row of a terminal does not strike through the
+    # rows next to it; a value the environment already holds wins
+    plugin, _ = _fake_plugin(tmp_path)
+    monkeypatch.setenv("DEMO_VIDEO_PLUGIN", str(plugin))
+    monkeypatch.setenv("DEMO_BEAT_BOX", "set here so that the test puts the environment back")
+    monkeypatch.delenv("DEMO_BEAT_BOX")
+    monkeypatch.setenv("DEMO_HIGHLIGHT_THICK", "6")
+    assert build._plugin() == plugin
+    assert os.environ["DEMO_BEAT_BOX"] == build.LOOK["DEMO_BEAT_BOX"] == "0x1f6feb"      # no alpha part: opaque
+    assert os.environ["DEMO_HIGHLIGHT_THICK"] == "6" and build.LOOK["DEMO_HIGHLIGHT_THICK"] == "4"
+
+
+def test_a_box_of_the_script_is_given_in_pixels():
+    # a box taken from a shot's rectangle is grown by the plugin and strikes through the rows around a terminal row;
+    # every box here is measured on its take instead
+    boxes = [b["box"] for _, part in build._pieces(build.SPEC) for b in part["beats"]["ko"] if "box" in b]
+    assert boxes and all(isinstance(box, list) for box in boxes)
+
+
 def test_a_figure_segment_has_the_plugins_shape_and_its_voices_only_in_the_voiced_build():
     intro, = build.figure_segments("fig-intro", "ko", voiced=False)
     assert set(intro) == {"steps", "seconds", "dissolve"} and (intro["seconds"], intro["dissolve"]) == (4, 0.25)

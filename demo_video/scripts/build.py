@@ -59,7 +59,8 @@ that order (a box the clip step refuses stops the build before anything is synth
 thresholds VOICE_GAP, VOICE_TAIL, LOUDNESS and VOICE_TOLERANCE, and a failed audit stops the build. Any other of these
 steps that fails stops it too (exit 2): the plugin's own lines say why, and one line of the build names the step and
 its piece, cards or reel.
-The build needs demo-video 1.8.0 or later ("steps" segments in a reel).
+The build needs demo-video 1.8.0 or later ("steps" segments in a reel). It asks the plugin for an opaque caption box and
+for highlight boxes 4 px thick (LOOK), unless the environment already sets DEMO_BEAT_BOX or DEMO_HIGHLIGHT_THICK.
 """
 from __future__ import annotations
 
@@ -90,6 +91,8 @@ BUDGET = {0: 3, 1: 5, 2: 6, 3: 12, 4: 14, 5: 8}        # captions per chapter, a
 CHAPTER_OF = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 5: 4, 7: 5}  # a take's first digit -> its chapter
 DEFAULT_SPEED = 1.25                                    # interactions
 WAIT = 4                                                # a wait (a deployment, Claude Code at work)
+FAST = 8                                                # a run of answers that fills the screen and needs no reading
+STILL = 0.5                                             # a still screen that has to be read (a prompt just sent)
 ROOM = 2.0                                              # seconds of the finished piece a caption needs at least
 VOICE_DELAY = 0.3                                       # seconds a narration starts after its caption (or into its card)
 SPLIT_LEAD = 0.2                                        # seconds of the take a split piece starts before its caption
@@ -112,6 +115,10 @@ VOICE_TOLERANCE = 0.25                                  # seconds a voice may be
 CAPTION_LEAST = 1.5                                     # seconds of the finished piece
 CAMERA_MOVE = 1.4                                       # seconds of the take the camera takes to arrive on a shot
 FRAME = (1920, 1080)                                    # the frame's width and height in pixels, every take's
+# how the plugin draws, unless the environment already says: the caption's box opaque (the plugin's own lets the
+# screen's text show through a caption; a colour with no alpha part is opaque), the highlight boxes 4 px thick (its
+# 8 px strike through the rows above and below a boxed row of a terminal, whose rows lie 1 to 6 px apart)
+LOOK = {"DEMO_BEAT_BOX": "0x1f6feb", "DEMO_HIGHLIGHT_THICK": "4"}
 
 
 def piece(raw: str, start: float, end: float, speed: float = DEFAULT_SPEED, ko: list | tuple = ()) -> dict:
@@ -133,7 +140,9 @@ def beat(at: str, text: str, **opts) -> dict:
 
 # Windows are camlog seconds; the comment above each piece names the camlog events it holds. A wait plays at WAIT (a
 # job of a few seconds stays at 1.25 inside its piece); a long wait is cut to its start or its end (a hard cut inside
-# the take), and so is a stretch of typing in a terminal. The pieces and captions are written from the recorded takes.
+# the take), and so is a stretch of typing in a terminal and a screen that stands still with no narration over it. A
+# box around rows of a terminal is given in pixels, measured on the take, so that its border lies between the rows.
+# The pieces and captions are written from the recorded takes.
 SPEC = {
     "clips": {
         # 1. 실행: the operator's terminal, deploy.py and invoke.py --all
@@ -142,48 +151,55 @@ SPEC = {
             piece("10-run", 7.0, 13.0, ko=[
                 beat("deploy_typed", "deploy.py 하나로 두 에이전트를 AgentCore Runtime에 올립니다",
                      say="명령 하나가 코드를 올리고 에이전트마다 Runtime을 만듭니다. 화면에 버킷과 역할이 차례로 생깁니다.")]),
-            # the deployment's first minute (package uploaded, the first Runtime created)
-            piece("10-run", 13.0, 78.0, WAIT),
+            # the package is uploaded and the first Runtime created (by 23); the rest of the wait is cut
+            piece("10-run", 13.0, 27.0, WAIT),
             # the end of the wait, then deploy_ready (500.21)
             piece("10-run", 490.0, 500.0, WAIT),
             piece("10-run", 500.0, 505.0, ko=[
                 beat("shot:deploy_ready", "두 Runtime이 모두 READY가 되어 질문을 받을 수 있습니다",
                      say="서버를 따로 준비하지 않았습니다. 두 줄 모두 READY입니다.")]),
-            # invoke_typed (508.97)
-            piece("10-run", 505.2, 512.5, ko=[
+            # invoke_typed (508.97); the camera is back on the whole terminal by 506.64
+            piece("10-run", 506.7, 512.5, ko=[
                 beat("invoke_typed", "평소 질문 여덟 개와 문제의 설계 질문 하나를 보냅니다",
                      say="표준 문서와 사내 코드를 함께 봐야 하는 질문은 마지막에 갑니다.")]),
             # the eight usual questions answer one after the other
-            piece("10-run", 512.5, 577.0, WAIT, ko=[
+            piece("10-run", 512.5, 577.0, FAST, ko=[
                 beat("invoke_typed", "평소 질문은 몇 초 만에 답이 돌아옵니다", offset=14.0,
                      say="줄마다 걸린 시간과 쓴 토큰이 찍힙니다.")]),
-            # the slow question runs
-            piece("10-run", 577.0, 612.0, WAIT),
-            # invoke_done (625.04), slow_row (629.14)
-            piece("10-run", 619.0, 638.28, ko=[
+            # the slow question runs: the start of its wait only
+            piece("10-run", 577.0, 585.0, WAIT),
+            # invoke_done (625.04): the slow question's row arrives; the still seconds before the camera moves are cut
+            piece("10-run", 623.5, 625.8),
+            # slow_row (629.14); the box is the two rows of the result
+            piece("10-run", 628.9, 638.28, ko=[
                 beat("shot:slow_row", "설계 질문 하나만 49.3초가 걸리고 코드 도구를 37번 부릅니다",
-                     box="shot:slow_row", what=["설계 질문의 결과 줄"],
+                     box=[0, 769, 1868, 82], what=["설계 질문의 결과 줄"],
                      say="마지막 줄을 봅니다. 답은 왔지만, 코드 에이전트의 토큰이 다른 질문보다 훨씬 많습니다.")]),
         ],
         # 2. 알아챔: the console's GenAI Observability
         "20-console": [
             # tap range_1h (12.54), agents (20.72), agents_table (25.78)
-            piece("20-console", 16.0, 32.6, ko=[
+            piece("20-console", 18.4, 32.6, ko=[
                 beat("shot:agents", "에이전트를 올리기만 했는데 두 에이전트의 기록이 콘솔에 모입니다",
                      say="따로 설정하지 않았는데 지난 한 시간의 세션과 토큰, 비용이 보입니다."),
                 beat("shot:agents_table", "코드 에이전트가 토큰 784.3K, 비용 $1.756으로 가장 큽니다",
                      box=[30, 703, 1870, 90], what=["코드 에이전트의 두 줄"],
                      say="코드 에이전트 줄을 봅니다. 세션은 더 적은데 토큰과 비용은 훨씬 많습니다.")]),
-            # tap model_invocations (35.5): Model Invocations opens; tap models (49.8), the other models off,
-            # sonnet_only (56.74), models (64.18), tokens_graph (69.21)
-            piece("20-console", 34.5, 78.32, ko=[
+            # tap model_invocations (35.5): Model Invocations opens; how_it_works (39.65), range_1h (42.95)
+            piece("20-console", 34.5, 45.6, ko=[
                 # tap#N counts the taps of the camlog: in this take tap#2 is model_invocations and tap#5 is models
                 # (range_1h and how_it_works are tapped only when the page needs them, so a new take may count
                 # otherwise: check these anchors against its camlog)
                 beat("tap#2", "Bedrock이 직접 센 모델 호출 기록도 같은 콘솔에서 봅니다",
-                     say="Model Invocations 화면은 에이전트와 따로, 모델 쪽에서 센 숫자입니다."),
+                     say="Model Invocations 화면은 에이전트와 따로, 모델 쪽에서 센 숫자입니다.")]),
+            # the graphs of the last hour are drawn by 44.5 and the pointer rests until 48.8: those still seconds are
+            # cut; tap models (49.8), the other models off, sonnet_only (56.74); the graphs are drawn again by 63
+            piece("20-console", 48.6, 63.6, ko=[
                 beat("tap#5", "Sonnet 5.5 모델만 골라 토큰 사용량 그래프를 봅니다",
-                     say="모델 목록에서 다른 모델을 빼고, 두 에이전트가 함께 쓰는 Sonnet 모델 하나만 남깁니다."),
+                     say="모델 목록에서 다른 모델을 빼고, 두 에이전트가 함께 쓰는 Sonnet 모델 하나만 남깁니다. "
+                         "그래프가 그 모델 하나로 다시 그려집니다.")]),
+            # models (64.18), tokens_graph (69.21); the still seconds before the camera moves to the graphs are cut
+            piece("20-console", 68.4, 78.32, ko=[
                 beat("shot:tokens_graph", "에이전트를 실행한 시각에 입력 토큰 그래프가 가파르게 올라갑니다",
                      say="그래프의 오른쪽 끝을 봅니다. 모델 쪽 기록도 같은 시각에 토큰이 크게 늘었습니다.")]),
         ],
@@ -194,7 +210,8 @@ SPEC = {
                 beat("shot:cost", "Omni의 Agent cost가 비용을 에이전트별로 나눠 보여 줍니다",
                      say="여기부터는 CloudWatch Omni입니다. 추정 비용이 흘러가는 길을 그림으로 봅니다."),
                 beat("shot:cost_by_agent", "비용의 97.3%가 코드 에이전트에서 나옵니다",
-                     say="굵은 띠는 코드 에이전트로 이어지고, 문서 에이전트 쪽 띠는 가늡니다.")]),
+                     say="굵은 띠는 코드 에이전트로 이어지고, 문서 에이전트 쪽 띠는 가늡니다. "
+                         "설계 질문을 한 번 더 보낸 뒤라 합계는 콘솔에서 본 것보다 큽니다.")]),
             # traces (61.17), sorted (73.18), slowest_row (74.69)
             piece("30-omni-find", 59.0, 83.8, ko=[
                 beat("shot:traces", "Agent traces는 질문 하나하나의 실행을 한 줄씩 보여 줍니다",
@@ -203,21 +220,25 @@ SPEC = {
                 # take must be checked against its camlog
                 beat("tap#5", "Tokens 열로 정렬해 토큰을 많이 쓴 실행을 위로 올립니다",
                      say="Tokens 열의 머리를 눌러 큰 값부터 정렬합니다."),
-                beat("shot:slowest_row", "맨 윗줄은 설계 질문으로, 실행 한 번에 780,535 토큰을 씁니다",
-                     box=[10, 540, 1900, 76], what=["Tokens로 정렬한 목록의 맨 윗줄"],
-                     say="맨 윗줄의 Input 열을 봅니다. 앞에서 오래 걸린 바로 그 설계 질문입니다.")]),
+                # the two rows on top are the same question, sent twice by then (18:55 and 19:26)
+                beat("shot:slowest_row", "위 두 줄은 같은 설계 질문이고, 한 번에 780,535 토큰까지 씁니다",
+                     box=[10, 540, 1900, 166], what=["Tokens로 정렬한 목록의 위 두 줄"],
+                     say="위 두 줄의 Input 열을 봅니다. 앞에서 오래 걸린 그 설계 질문이고, 한 번 더 보내서 두 줄입니다.")]),
         ],
         "40-omni-trace": [
-            # tap open_trace (28.27), detail (39.6), timeline (44.76), code_agent_bar (50.79)
-            piece("40-omni-trace", 16.5, 58.0, ko=[
+            # tap open_trace (28.27), detail (39.6); the still list before the tap and the still trace after the camera
+            # has arrived (41.0) are cut
+            piece("40-omni-trace", 26.0, 41.2, ko=[
                 # tap#3 is open_trace in this take (after agent_traces and range); a new take must be checked against
                 # its camlog
                 beat("tap#3", "이 질문의 트레이스를 열어 한 번의 실행을 처음부터 따라갑니다",
-                     say="두 에이전트가 남긴 스팬이 한 트레이스로 이어져 있습니다."),
+                     say="두 번 가운데 나중 실행을 엽니다. 두 에이전트가 남긴 스팬이 한 트레이스로 이어져 있습니다.")]),
+            # timeline (44.76), code_agent_bar (50.79); the box is the row of the call to the code agent
+            piece("40-omni-trace", 43.4, 58.0, ko=[
                 beat("shot:timeline", "겉으로는 문서 에이전트가 47.09초 내내 일한 것처럼 보입니다",
                      say="Timeline 맨 위의 긴 막대들은 문서 에이전트의 것입니다."),
                 beat("shot:code_agent_bar", "그 가운데 40.95초는 코드 에이전트를 부르고 기다린 시간입니다",
-                     box=[1228, 378, 548, 110], what=["코드 에이전트를 부른 막대"],
+                     box=[140, 374, 1640, 60], what=["코드 에이전트를 부른 줄과 그 막대"],
                      say="파란 막대를 봅니다. 코드 에이전트에게 묻고 기다린 시간이 실행의 대부분입니다.")]),
             # read_rows (61.68), chips (69.05)
             piece("40-omni-trace", 59.5, 78.16, ko=[
@@ -232,56 +253,61 @@ SPEC = {
             piece("50-claude", 11.0, 16.0, ko=[
                 beat("cause_asked", "Claude Code에게 가장 오래 걸린 트레이스와 그 원인을 묻습니다",
                      say="스팬을 표로 정리해 달라는 말도 덧붙입니다. 콘솔 대신 운영자의 터미널에서 묻습니다.")]),
-            # Claude Code at work: it loads the Omni skills and queries Omni (up to the answer, which starts at 66)
-            piece("50-claude", 16.0, 64.0, WAIT, ko=[
-                beat("cause_asked", "Claude Code가 Omni skills로 Omni에 직접 쿼리를 보냅니다", offset=33.0,
+            # Claude Code at work: it loads the Omni skills (by 28) and queries Omni (the answer starts at 66)
+            piece("50-claude", 16.0, 60.0, WAIT, ko=[
+                beat("cause_asked", "Claude Code가 Omni skills로 Omni에 직접 쿼리를 보냅니다", offset=15.6,
                      say="빨간 줄은 허용 목록에 없는 명령이 거절된 것입니다. Claude Code는 막힌 명령 대신 플러그인의 도구로 넘어갑니다.")]),
             # cause_table (76.43): the table only, zoomed; the frame never shows the answer's last lines
             piece("50-claude", 77.2, 85.0, ko=[
                 beat("shot:cause_table", "Claude Code가 스팬을 표로 정리해 시간이 어디로 갔는지 보여 줍니다",
                      offset=0.8, pos="top",
-                     say="스팬마다 횟수와 시간, 토큰이 한 줄씩 있습니다."),
-                beat("shot:cause_table", "원인은 read_file로 파일을 한 개씩 37번 읽는 반복입니다", offset=4.0,
+                     say="가장 오래 걸린 것은 같은 질문을 다시 보낸 실행입니다. 스팬마다 횟수와 시간, 토큰이 한 줄씩 있습니다."),
+                beat("shot:cause_table", "원인은 read_file로 파일을 한 개씩 37번 읽는 반복입니다", offset=5.8,
                      pos="top", box=[60, 758, 1790, 162], box_delay=0.3,
                      what=["chat 37번과 read_file 37번의 두 줄"],
                      say="아래쪽 두 줄을 봅니다. 파일 하나를 읽을 때마다 모델을 한 번씩 불렀습니다.")]),
-            # fix_asked (97): Claude Code shows its change once the diff has filled the screen
+            # fix_asked (97): the request as it stands once it is sent (98.2), until the screen scrolls (100.3)
+            piece("50-claude", 98.3, 100.2, STILL, ko=[
+                beat("fix_asked", "찾은 원인을 고치고 다시 배포해 달라고 요청합니다", offset=1.35,
+                     box=[0, 758, 1910, 100], box_delay=0.3, what=["Claude Code에게 보낸 수정 요청"],
+                     say="모든 파일을 한 번에 검색하는 도구로 바꾸고, 테스트가 통과하면 다시 배포해 달라고 적었습니다.")]),
+            # Claude Code shows its change once the diff has filled the screen
             piece("50-claude", 146.6, 159.9, WAIT, ko=[
-                beat("fix_asked", "고쳐 달라고 하자 read_file을 search_code 검색 도구로 바꿉니다", offset=50.0,
+                beat("fix_asked", "Claude Code가 read_file을 search_code 도구로 바꿉니다", offset=50.0,
                      say="화면 아래쪽에서 빨간 줄이 지운 도구, 초록 줄이 새로 넣은 도구입니다.")]),
-            # tests_passed (159.95), tests_line (159.98); the screen scrolls at 161.45, so the box ends before it
+            # tests_passed (159.95), tests_line (159.98); the screen scrolls at 161.45, too soon for a box to be read
             piece("50-claude", 159.9, 163.5, ko=[
                 beat("shot:tests_line", "바꾼 코드로 테스트 185개가 통과하고 실패는 없습니다",
-                     box="shot:tests_line", box_delay=0.3, box_dur=0.84, what=["테스트 결과 줄"],
                      say="리포의 테스트를 직접 돌렸고, 결과 줄에 실패가 없습니다.")]),
-            # deploy_started (164.02): the code agent alone is deployed again
-            piece("50-claude", 163.6, 240.0, WAIT, ko=[
+            # deploy_started (164.02): the code agent alone is deployed again (its new version is named by 176); the
+            # rest of the wait is cut
+            piece("50-claude", 163.6, 180.0, WAIT, ko=[
                 beat("deploy_started", "테스트가 통과하자 코드 에이전트만 다시 배포합니다",
                      say="문서 에이전트는 그대로 둡니다.")]),
-            # deploy_ready (416.04), ready_line (416.09)
-            piece("50-claude", 411.0, 419.6, ko=[
+            # deploy_ready (416.04), ready_line (416.09); the box is the row that names version 8 and the READY row
+            piece("50-claude", 414.0, 419.6, ko=[
                 beat("shot:ready_line", "코드 에이전트의 새 버전 8이 READY가 됩니다",
-                     box="shot:ready_line", box_delay=0.3, what=["READY 줄"],
-                     say="READY 줄을 봅니다. 고친 코드가 이제 질문을 받습니다.")]),
+                     box=[49, 748, 806, 53], box_delay=0.3, what=["새 버전과 READY를 알리는 두 줄"],
+                     say="새 버전을 알리는 두 줄을 봅니다. READY가 되어, 고친 코드가 이제 질문을 받습니다.")]),
             # fix_done (427.37), fix_answer (427.41)
             piece("50-claude", 427.3, 436.5, ko=[
                 beat("fix_done", "Claude Code가 바꾼 파일과 테스트, 배포 결과를 정리해 알려 줍니다",
                      say="답이 변경, 검증, 배포로 나뉘어 있습니다."),
                 beat("shot:fix_answer", "Claude Code는 37번의 파일 읽기가 검색 한 번으로 줄어든다고 설명합니다", offset=4.0,
-                     box=[20, 453, 1430, 39], box_delay=0.3, what=["바꾼 도구를 설명한 줄"],
+                     box=[14, 452, 1434, 36], box_delay=0.3, what=["바꾼 도구를 설명한 줄"],
                      say="도구를 설명한 줄을 봅니다. 키워드로 모든 파일을 한꺼번에 찾는 도구가 들어갔습니다.")]),
         ],
         # 5. 확인: the question again, Omni's Compare, the alert
         "70-rerun": [
             # rerun_typed (9.06)
-            piece("70-rerun", 5.0, 12.0, ko=[
+            piece("70-rerun", 6.6, 12.0, ko=[
                 beat("rerun_typed", "고친 뒤 같은 설계 질문을 다시 보냅니다",
                      say="이번에는 그 질문 하나만 보냅니다.")]),
             piece("70-rerun", 12.0, 26.6, WAIT),
             # rerun_done (26.85), rerun_row (26.86)
             piece("70-rerun", 26.6, 35.96, ko=[
                 beat("shot:rerun_row", "이번에는 17.5초 만에 답하고 코드 도구는 1번만 부릅니다",
-                     box="shot:rerun_row", what=["다시 보낸 설계 질문의 결과 줄"],
+                     box=[0, 35, 1868, 83], what=["다시 보낸 설계 질문의 결과 줄"],
                      say="결과 줄을 봅니다. 코드 에이전트의 토큰이 처음 실행보다 훨씬 적습니다.")]),
         ],
         "71-omni-compare": [
@@ -290,10 +316,12 @@ SPEC = {
                 # tap#3 is tick_before in this take (after agent_traces and range); a new take must be checked against
                 # its camlog
                 beat("tap#3", "Agent traces에서 수정 전 실행 하나와 수정 후 실행을 고릅니다",
-                     say="같은 설계 질문의 트레이스 두 개에 표시합니다.")]),
+                     say="같은 설계 질문의 트레이스 두 개에 표시합니다. 위가 고친 뒤, 아래가 고치기 전 실행입니다. "
+                         "그다음 Compare를 누릅니다.")]),
             # compare (55.65), compare_numbers (61.72), compare_timelines (74.73); the numbers' caption ends at 71.41,
-            # before the camera leaves the numbers (wide, 71.49) and scrolls to the timelines
-            piece("71-omni-compare", 57.0, 87.92, ko=[
+            # before the camera leaves the numbers (wide, 71.49) and scrolls to the timelines; the still page before the
+            # numbers and the still timelines at the end (pointer_rest, 76.36) are cut
+            piece("71-omni-compare", 60.5, 84.5, ko=[
                 beat("shot:compare_numbers", "시간은 57.74초에서 15.43초로, 토큰은 99% 줄어듭니다",
                      box=[[588, 158, 80, 38], [1436, 158, 112, 38], [140, 390, 1040, 36], [126, 506, 1020, 38]],
                      box_dur=6.4, dur=7.75, ends_early=True,
@@ -311,12 +339,12 @@ SPEC = {
             # alert_done (33.3), alert_answer (33.34)
             piece("72-claude-alert", 33.2, 42.3, ko=[
                 beat("shot:alert_answer", "실행 한 번의 입력 토큰이 20,000을 넘으면 경보가 CRITICAL이 됩니다",
-                     box=[40, 693, 1200, 40], box_delay=0.3, what=["경보의 조건을 말한 줄"],
-                     say="조건을 말한 줄을 봅니다. 알림 채널은 없고, 조건을 넘으면 경보의 상태가 바뀝니다.")]),
+                     box=[14, 692, 1598, 61], box_delay=0.3, what=["경보의 조건과 알림을 말한 두 줄"],
+                     say="조건과 알림을 말한 두 줄을 봅니다. 알림 채널은 없고, 조건을 넘으면 경보의 상태가 바뀝니다.")]),
             # status_typed (50.05), status_shown and status_row (50.66)
-            piece("72-claude-alert", 48.5, 59.76, ko=[
+            piece("72-claude-alert", 48.5, 56.0, ko=[
                 beat("shot:status_row", "alert.py status로 경보의 지금 상태가 OK인 것을 봅니다",
-                     box=[0, 24, 490, 34], box_delay=0.3, what=["경보의 상태 줄"],
+                     box=[0, 28, 482, 25], box_delay=0.3, what=["경보의 상태 줄"],
                      say="명령 바로 아래 줄 끝의 OK를 봅니다.")]),
         ],
     },
@@ -326,13 +354,19 @@ SPEC = {
             "card-intro": {"seconds": 4, "kicker": "Agent Telemetry", "title": "에이전트 텔레메트리",
                            "rows": ["AgentCore Runtime에 올립니다", "CloudWatch Omni로 찾습니다", "Claude Code로 고칩니다"],
                            "say": "며칠이 몇 분이 됐습니다. 그런데 어떤 질문은 아직 느리고 비쌉니다. 그 몇 분 안을 들여다봅니다."},
-            "card-closing": {"seconds": 8, "kicker": "정리", "title": "여러분의 에이전트 하나로 PoC를 시작합니다",
+            # the medians of measurements/before.json and after.json (five runs each): 47.08 s and 12.63 s, 780,422
+            # and 8,261 tokens, 39 and 4 tool calls; the card shows them, its narration reads the first two
+            "card-results": {"seconds": 6, "kicker": "결과", "title": "같은 설계 질문, 다섯 번씩 보낸 중앙값",
+                             "rows": ["시간은 47.1초에서 12.6초로 73% 줄어듭니다",
+                                      "토큰은 780,422개에서 8,261개로 99% 줄어듭니다",
+                                      "도구 호출은 39번에서 4번으로 90% 줄어듭니다"],
+                             "say": "고치기 전과 후에 다섯 번씩 보낸 중앙값입니다. 시간은 47초에서 12.6초로, "
+                                    "토큰은 78만 개에서 8천여 개로 줄었습니다."},
+            "card-closing": {"seconds": 5, "kicker": "정리", "title": "여러분의 에이전트 하나로 PoC를 시작합니다",
                              "rows": ["Runtime에 올리면 실행 기록이 남습니다", "Omni에서 느린 질문을 끝까지 따라갑니다",
                                       "Claude Code가 원인을 찾고 고칩니다"],
-                             # the medians of measurements/before.json and after.json (five runs each): 47.08 s and
-                             # 12.63 s, 780,422 and 8,261 tokens
-                             "say": "고치기 전과 후에 다섯 번씩 보낸 중앙값입니다. 시간은 47초에서 12.6초로, "
-                                    "토큰은 78만 개에서 8천여 개로 줄었습니다. 여러분의 에이전트로 시작할 수 있습니다."},
+                             "say": "Runtime에 올리고, Omni로 찾고, Claude Code로 고쳤습니다. "
+                                    "여러분의 에이전트로 시작할 수 있습니다."},
         },
     },
 }
@@ -365,7 +399,7 @@ FIGURES = {
 # a reel names takes, cards and figures
 REELS = {"main": ["card-intro", "fig-intro", "fig-ch1", "10-run", "fig-ch2", "20-console", "fig-ch3", "30-omni-find",
                   "40-omni-trace", "fig-ch4", "50-claude", "fig-ch5", "70-rerun", "71-omni-compare", "72-claude-alert",
-                  "card-closing"]}
+                  "card-results", "card-closing"]}
 SPEC["reels"] = REELS
 
 # how a narration speaks an on-screen name or a number, per language: the plugin's voice step replaces each name by its
@@ -382,6 +416,7 @@ READINGS: dict[str, dict[str, str]] = {"ko": {
     "Amazon Bedrock": "아마존 베드록",
     "Amazon CloudWatch": "아마존 클라우드워치",
     "Claude Code": "클로드 코드",
+    "Compare": "컴페어",
     "CloudWatch Omni": "클라우드워치 옴니",
     "CloudWatch": "클라우드워치",
     "Input": "인풋",
@@ -1294,6 +1329,8 @@ def _plugin(needs: tuple[str, ...] = ("edit_demo.py", "make_cards.py")) -> Path:
         print(f"DEMO_VIDEO_PLUGIN must name the scripts folder of the demo-video plugin ({', '.join(needs)}): "
               f"{PLUGIN_URL}", file=sys.stderr)
         raise SystemExit(2)
+    for name, value in LOOK.items():                  # the plugin reads them when its scripts start
+        os.environ.setdefault(name, value)
     return Path(folder)
 
 

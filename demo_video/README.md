@@ -1,6 +1,6 @@
 # 데모 영상을 만든 방법
 
-이 폴더는 약 7분짜리 데모 영상(1920×1080, 한국어 자막, 한국어 내레이션)을 만드는 스크립트와 그 재료를 담습니다.
+이 폴더는 약 6분짜리 데모 영상(1920×1080, 한국어 자막, 한국어 내레이션)을 만드는 스크립트와 그 재료를 담습니다.
 영상은 두 에이전트를 Amazon Bedrock AgentCore Runtime에 올리고, 콘솔과 CloudWatch Omni에서 느리고 토큰을 많이 쓰는 질문을 찾고, Claude Code가 원인을 찾아 고친 뒤 숫자가 줄어드는 것을 보여 줍니다.
 
 에이전트를 배포하고 테스트하는 데에는 이 폴더가 필요 없습니다. `demo_video/`를 뺀 리포의 나머지(`agents/`, `telemetry_demo/`, `scripts/`, `tests/`)만으로 충분합니다.
@@ -22,6 +22,7 @@ export AWS_REGION=us-west-2
 python3 demo_video/scripts/build.py --voice    # 클립, 카드, 음성, 릴, 검사, 확인 페이지, 자막 파일을 만듭니다
 ```
 
+- 빌드는 자막 상자를 불투명하게, 빨간 강조 상자의 테두리를 4픽셀로 그리게 합니다(`build.py`의 `LOOK`). 자막 뒤로 화면의 글자가 비치지 않고, 터미널의 한 줄을 둘러싼 상자가 위아래 줄을 가로지르지 않게 하려는 것입니다. 환경 변수 `DEMO_BEAT_BOX`, `DEMO_HIGHLIGHT_THICK`을 먼저 내보내면 그 값을 씁니다.
 - 결과는 git에 올리지 않는 `demo_video/out/`에 생깁니다. 영상은 `out/reels/agent-telemetry-main-ko-voice.mp4`, 자막 파일은 같은 이름의 `.srt`, 검사 결과와 확인 페이지는 `out/reports/main-ko-voice/`입니다.
 - 자막 파일은 빌드의 마지막 단계에서 플러그인의 `edit_demo.py subtitles`가 릴의 계획 파일(`.voice.json`)과 내레이션 글(`out/voice/ko/lines.json`)로 만듭니다. 내레이션 한 문장이 자막 하나입니다.
 - `demo_video/poster.png`는 `40-omni-trace`의 Timeline 화면에 제목을 얹은 한 장입니다.
