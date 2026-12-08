@@ -90,7 +90,7 @@ def draw(lang: str, slug: str, focus: set[str] | None = None, heading: tuple[str
 
     row1 = 264 + NH // 2                                  # 296: the centre line of row 1
     doc_r, code_l, code_b = doc[0] + doc[2], code[0], 264 + NH
-    bed_top, bed_b = 488, 488 + NH
+    bed_top = 488
     zone_b = 224 + 128                                    # 352: the bottom of the AgentCore Runtime group
     cw_top = 448
 

@@ -47,15 +47,18 @@ ends them sooner); with "ends_early" (and "dur") its piece ends where the captio
 rest of the window plays on as a piece without a caption, ROOM seconds at least each. Its voice starts VOICE_DELAY
 seconds after the caption, a card's VOICE_DELAY seconds into the card; the reel holds a frame until the voice has
 ended. Written under demo_video/out/: scripts/<lang>-voice/ and clips/<lang>-voice/ (<take>.<n>, numbered anew after
-the split), voice/<lang>/ (lines.json, readings.json, the plugin's <name>.mp3 and voice.json),
-reels/agent-telemetry-<reel>-<lang>-voice.json and .mp4 (and the plugin's .voice.json), reports/<reel>-<lang>-voice/
-(texts.json, and the plugin's audit.json, boxes/ and review page). The cards are the silent build's pictures
-(cards/<lang>/<name>.png), made only when one is missing (from voice/<lang>/cards.json). The plugin's voice step calls
-Amazon Polly through the AWS CLI, in the region of the environment. edit_demo.py clip, make_cards.py, edit_demo.py
-voice, then per reel edit_demo.py reel and check_demo.py audit, boxes and sheet are run in that order (a box the clip
-step refuses stops the build before anything is synthesized); the reel and the audit get the thresholds VOICE_GAP,
-VOICE_TAIL, LOUDNESS and VOICE_TOLERANCE, and a failed audit stops the build. Any other of these steps that fails stops
-it too (exit 2): the plugin's own lines say why, and one line of the build names the step and its piece, cards or reel.
+the split), voice/<lang>/ (lines.json, readings.json, cards.json, the plugin's <name>.mp3 and voice.json),
+reels/agent-telemetry-<reel>-<lang>-voice.json, .mp4 and .srt (and the plugin's .voice.json), reports/<reel>-<lang>-voice/
+(texts.json, and the plugin's audit.json, boxes/ and review page). The cards the reels use are drawn again on every
+build (voice/<lang>/cards.json, pictures in cards/<lang>/, where the silent build puts them), so that a changed card
+text never sits under an old picture. The plugin's voice step calls Amazon Polly through the AWS CLI, in the region of
+the environment; a line whose spoken text and voice are unchanged is not synthesized again. edit_demo.py clip,
+make_cards.py, edit_demo.py voice, then per reel edit_demo.py reel, check_demo.py audit, boxes and sheet, and
+edit_demo.py subtitles (the subtitle file, one cue a sentence of the narration, timed from the reel's plan) are run in
+that order (a box the clip step refuses stops the build before anything is synthesized); the reel and the audit get the
+thresholds VOICE_GAP, VOICE_TAIL, LOUDNESS and VOICE_TOLERANCE, and a failed audit stops the build. Any other of these
+steps that fails stops it too (exit 2): the plugin's own lines say why, and one line of the build names the step and
+its piece, cards or reel.
 The build needs demo-video 1.8.0 or later ("steps" segments in a reel).
 """
 from __future__ import annotations
@@ -64,6 +67,7 @@ import argparse
 import copy
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -173,6 +177,9 @@ SPEC = {
             # tap model_invocations (35.5): Model Invocations opens; tap models (49.8), the other models off,
             # sonnet_only (56.74), models (64.18), tokens_graph (69.21)
             piece("20-console", 34.5, 78.32, ko=[
+                # tap#N counts the taps of the camlog: in this take tap#2 is model_invocations and tap#5 is models
+                # (range_1h and how_it_works are tapped only when the page needs them, so a new take may count
+                # otherwise: check these anchors against its camlog)
                 beat("tap#2", "Bedrock이 직접 센 모델 호출 기록도 같은 콘솔에서 봅니다",
                      say="Model Invocations 화면은 에이전트와 따로, 모델 쪽에서 센 숫자입니다."),
                 beat("tap#5", "Sonnet 5.5 모델만 골라 토큰 사용량 그래프를 봅니다",
@@ -192,6 +199,8 @@ SPEC = {
             piece("30-omni-find", 59.0, 83.8, ko=[
                 beat("shot:traces", "Agent traces는 질문 하나하나의 실행을 한 줄씩 보여 줍니다",
                      say="줄마다 질문과 답, 토큰, 걸린 시간이 있습니다."),
+                # tap#5 is the first sort_tokens of this take (after agent_cost, range, agent_traces, range); a new
+                # take must be checked against its camlog
                 beat("tap#5", "Tokens 열로 정렬해 토큰을 많이 쓴 실행을 위로 올립니다",
                      say="Tokens 열의 머리를 눌러 큰 값부터 정렬합니다."),
                 beat("shot:slowest_row", "맨 윗줄은 설계 질문으로, 실행 한 번에 780,535 토큰을 씁니다",
@@ -201,6 +210,8 @@ SPEC = {
         "40-omni-trace": [
             # tap open_trace (28.27), detail (39.6), timeline (44.76), code_agent_bar (50.79)
             piece("40-omni-trace", 16.5, 58.0, ko=[
+                # tap#3 is open_trace in this take (after agent_traces and range); a new take must be checked against
+                # its camlog
                 beat("tap#3", "이 질문의 트레이스를 열어 한 번의 실행을 처음부터 따라갑니다",
                      say="두 에이전트가 남긴 스팬이 한 트레이스로 이어져 있습니다."),
                 beat("shot:timeline", "겉으로는 문서 에이전트가 47.09초 내내 일한 것처럼 보입니다",
@@ -276,6 +287,8 @@ SPEC = {
         "71-omni-compare": [
             # tick_before (27.5), tick_after (29.66), two_rows (32.84)
             piece("71-omni-compare", 26.3, 44.5, ko=[
+                # tap#3 is tick_before in this take (after agent_traces and range); a new take must be checked against
+                # its camlog
                 beat("tap#3", "Agent traces에서 수정 전 실행 하나와 수정 후 실행을 고릅니다",
                      say="같은 설계 질문의 트레이스 두 개에 표시합니다.")]),
             # compare (55.65), compare_numbers (61.72), compare_timelines (74.73); the numbers' caption ends at 71.41,
@@ -356,7 +369,8 @@ REELS = {"main": ["card-intro", "fig-intro", "fig-ch1", "10-run", "fig-ch2", "20
 SPEC["reels"] = REELS
 
 # how a narration speaks an on-screen name or a number, per language: the plugin's voice step replaces each name by its
-# reading (the longest name first) before the text goes to the synthesizer, which then gets Hangul only
+# reading (the longest name first) before the text goes to the synthesizer, which then gets Hangul only. A name that no
+# narration says needs no entry (say_problems names one that is missing)
 READINGS: dict[str, dict[str, str]] = {"ko": {
     # numbers a narration writes in digits, as the subtitles show them, read as before
     "12.6초": "십이 점 육 초",
@@ -364,17 +378,12 @@ READINGS: dict[str, dict[str, str]] = {"ko": {
     "47초": "사십칠 초",
     "78만": "칠십팔만",
     "8천여": "팔천여",
-    "Agent Observability": "에이전트 옵저버빌리티",
     "AgentCore Runtime": "에이전트코어 런타임",
-    "Agent cost": "에이전트 코스트",
-    "Agent traces": "에이전트 트레이스",
     "Amazon Bedrock": "아마존 베드록",
     "Amazon CloudWatch": "아마존 클라우드워치",
     "Claude Code": "클로드 코드",
     "CloudWatch Omni": "클라우드워치 옴니",
     "CloudWatch": "클라우드워치",
-    "Compare": "컴페어",
-    "GenAI Observability": "젠에이아이 옵저버빌리티",
     "Input": "인풋",
     "Model Invocations": "모델 인보케이션스",
     "OK": "오케이",
@@ -386,7 +395,6 @@ READINGS: dict[str, dict[str, str]] = {"ko": {
     "Timeline": "타임라인",
     "Tokens": "토큰스",
     "read_file": "리드 파일",
-    "search_code": "서치 코드",
 }}
 
 
@@ -1090,8 +1098,8 @@ def run_voice(spec: dict, lang: str = "ko", out: Path = OUT, check_only: bool = 
     """The narrated reels beside the silent ones. Every check comes before anything is written: the texts, the
     narrations and boxes, the raw takes, each caption in its piece and, once split, in its own piece, and where each
     given voice start lies in its piece. Then the script files, the lines, the readings and the review page's texts;
-    without check_only the clips, any missing card and the voices; the manifests; without check_only, per reel: the
-    reel, its audit (a failed one stops the build), the boxes of its pieces, its review page."""
+    without check_only the clips, the cards and the voices; the manifests; without check_only, per reel: the reel, its
+    audit (a failed one stops the build), the boxes of its pieces, its review page and its subtitle file."""
     found = problems(spec, lang)
     if found:
         _stop(found, "text(s) break the rules; nothing was written")
@@ -1153,28 +1161,30 @@ def run_voice(spec: dict, lang: str = "ko", out: Path = OUT, check_only: bool = 
 
 
 def _clips_cards_and_voices(plugin: Path, v: dict, lang: str, out: Path) -> None:
-    """The clips of a voiced spec, the card pictures the silent build has not made yet, then the plugin's voice step
-    (only what changed is synthesized). The clips come first: a box the clip step refuses stops the build before
-    anything is synthesized."""
+    """The clips of a voiced spec, the pictures of the cards its reels use (drawn again every time, from the texts
+    here), then the plugin's voice step (only what changed is synthesized). The clips come first: a box the clip step
+    refuses stops the build before anything is synthesized."""
     voice, py = out / "voice" / lang, sys.executable
     for name, part in _pieces(v):
         _step(clip_command(plugin, name, part, lang, out, folder=f"{lang}-voice"), f"the piece {name}")
     cards, used = v["cards"][lang], used_names(v)
-    missing = [n for n in cards if n in used and not (out / "cards" / lang / f"{n}.png").exists()]
-    if missing:
+    drawn = [n for n in cards if n in used]
+    if drawn:
         write(voice / "cards.json", {n: {"seconds": cards[n]["seconds"], "lines": card_lines(cards[n])}
-                                     for n in missing})
+                                     for n in drawn})
         _step([py, str(plugin / "make_cards.py"), str(voice / "cards.json"), "--out", str(out / "cards" / lang)],
-              f"the card(s) {', '.join(missing)}")
+              f"the card(s) {', '.join(drawn)}")
     _step([py, str(plugin / "edit_demo.py"), "voice", str(voice / "lines.json"), "--out", str(voice),
            "--readings", str(voice / "readings.json"), "--hangul-only", *VOICES[lang]], "the narrations")
 
 
 def _reel_and_checks(plugin: Path, v: dict, reel: str, lang: str, out: Path) -> None:
     """One narrated reel: the plugin's reel, its audit (a failed one stops the build with the report's lines), the
-    boxes of each of its pieces that has one, and its review page."""
+    boxes of each of its pieces that has one, its review page, and its subtitle file (the narration's lines as
+    written, one cue a sentence, timed from the reel's plan)."""
     py, check, report = sys.executable, str(plugin / "check_demo.py"), _report(out, reel, lang)
-    manifest, mp4, plan = (out / "reels" / f"{reel_file(reel, lang)}-voice{ext}" for ext in (".json", ".mp4", ".voice.json"))
+    manifest, mp4, plan, srt = (out / "reels" / f"{reel_file(reel, lang)}-voice{ext}"
+                                for ext in (".json", ".mp4", ".voice.json", ".srt"))
     _step([py, str(plugin / "edit_demo.py"), "reel", str(manifest), "--out", str(mp4)], f"the reel {reel}", cwd=out)
     (report / "audit.json").unlink(missing_ok=True)               # an audit that ends without a report shows no old one
     done = subprocess.run([py, check, "audit", str(mp4), "--plan", str(plan), f"--tolerance={VOICE_TOLERANCE}",
@@ -1192,7 +1202,9 @@ def _reel_and_checks(plugin: Path, v: dict, reel: str, lang: str, out: Path) -> 
     boxes = [str(report / "boxes" / f"{name}.json") for name, _ in boxed]
     _step([py, check, "sheet", str(mp4), "--plan", str(plan), "--texts", str(report / "texts.json"),
            *(["--boxes", *boxes] if boxes else []), "--out", str(report)], f"the reel {reel}")
-    print(f"reel {reel}: {mp4}, audit passed, review page {report / 'review.html'}")
+    _step([py, str(plugin / "edit_demo.py"), "subtitles", str(plan), "--lines", str(out / "voice" / lang / "lines.json"),
+           "--out", str(srt)], f"the reel {reel}")
+    print(f"reel {reel}: {mp4}, audit passed, review page {report / 'review.html'}, subtitles {srt.name}")
 
 
 def _step(cmd: list[str], what: str, cwd: Path | None = None) -> None:
@@ -1271,7 +1283,6 @@ def _plugin(needs: tuple[str, ...] = ("edit_demo.py", "make_cards.py")) -> Path:
     """The plugin's scripts folder (DEMO_VIDEO_PLUGIN) with the scripts a build needs, or the build stops (exit 2). A
     folder that lacks only check_demo.py is a plugin older than this build needs (demo-video 1.8.0: "steps" segments,
     voices and pictures in a reel, check_demo.py)."""
-    import os
     folder = os.environ.get("DEMO_VIDEO_PLUGIN")
     missing = [f for f in needs if not folder or not (Path(folder) / f).is_file()]
     if missing == ["check_demo.py"]:
