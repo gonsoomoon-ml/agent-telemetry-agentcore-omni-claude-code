@@ -106,11 +106,12 @@
   .fig { position: relative; margin: 10px auto 0; width: 1136px; aspect-ratio: 1136 / 542; overflow: hidden; border-radius: 6px; }
   .fig img { display: block; width: 100%; height: auto; margin-top: -4.93%; }   /* 56 px at 1136 wide: the empty top rows */
 
-  /* Player: a 16:9 box; the video (or a later embedded player) fills it */
-  #player { margin: 16px auto 0; width: 880px; height: 495px; border-radius: 6px; overflow: hidden;
+  /* Player: a 16:9 box, as large as fits between the title and the one line under it (960 x 540 of the 1280 x 720 canvas);
+     the video (or a later embedded player) fills it */
+  #player { margin: 12px auto 0; width: 960px; height: 540px; box-sizing: border-box; border-radius: 6px; overflow: hidden;
             background: var(--surface); border: 1px solid color-mix(in srgb, var(--line) 40%, transparent); }
   #player > * { display: block; width: 100%; height: 100%; border: 0; }
-  .slide #player + .foot { text-align: center; }
+  .slide #player + .foot { margin-top: 14px; text-align: center; }
 
   /* Build steps: an element with data-step="n" shows once the slide's step reaches n (→ key or click) */
   [data-step] { visibility: hidden; }
@@ -201,14 +202,13 @@
     <template class="notes-src"><li>표준 문서와 사내 코드가 따로 있어, 설계 질문 하나에 두 에이전트가 함께 답합니다.</li><li>답은 맞는데 어떤 질문은 느리고 비쌉니다. 어느 에이전트의 어느 단계가 그런지 알아야 고칠 수 있습니다.</li><li>질문 처리(①②③): 엔지니어가 설계 질문을 문서 에이전트에 전달하면, 문서 에이전트는 표준 문서를 조회하고 코드 에이전트를 호출하며, 두 에이전트는 Amazon Bedrock의 모델을 호출합니다.</li><li>텔레메트리 전송(④): 두 에이전트는 실행의 단계마다 남긴 기록인 스팬을 Amazon CloudWatch로 전송하고, 그 스팬을 GenAI Observability와 CloudWatch Omni가 보여 줍니다.</li><li>원인 조회와 수정(⑤⑥): Claude Code가 aws-core 플러그인의 Omni skills로 스팬을 조회해 원인을 찾고, 고친 에이전트의 수정본을 배포합니다.</li></template>
   </section>
 
-  <!-- 3 · Demo video: the player, then one line and the language line. scripts/set_links.py rewrites #player. -->
+  <!-- 3 · Demo video: the player as large as the slide allows, then one line. scripts/set_links.py rewrites #player. -->
   <section class="slide" data-title="영상">
     <p class="rail">구성 · <b>데모</b> · 결과 · 시작</p>
     <h2>데모 영상: <span class="p1">느린 질문 하나</span>를 찾아서 고칩니다</h2>
     <div id="player"><iframe src="https://www.youtube.com/embed/ybavH_hyQBE" title="에이전트 텔레메트리 데모 영상" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div>
     <div class="foot">
       <p>콘솔에서 알아채고, CloudWatch Omni에서 추적하고, Claude Code로 원인을 묻고 고칩니다</p>
-      <p><span class="k">한국어 내레이션과 자막</span></p>
     </div>
     <template class="notes-src"><li>영상은 다섯 장입니다: 1. 실행, 2. 알아챔, 3. 추적, 4. 원인과 수정, 5. 확인.</li><li>콘솔의 GenAI Observability: 에이전트들이 어떤 상태입니까?</li><li>CloudWatch Omni: 어느 질문이고, 시간이 어디로 갔습니까?</li><li>Claude Code와 Omni skills: 왜 그랬고, 어떻게 고칩니까?</li></template>
   </section>
