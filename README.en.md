@@ -3,7 +3,7 @@
 **Deploy on AgentCore Runtime, find with CloudWatch Omni, fix with Claude Code**
 
 <!-- links:start -->
-[한국어](README.md) | English | Web deck: the link in this repo's About
+[한국어](README.md) | English | Web deck: the link in this repo's About | [Video (YouTube)](https://youtu.be/ybavH_hyQBE)
 <!-- links:end -->
 
 A demo of agent telemetry with Amazon Bedrock AgentCore and CloudWatch Omni.
@@ -18,7 +18,8 @@ A demo of agent telemetry with Amazon Bedrock AgentCore and CloudWatch Omni.
 All sample data is invented. The standard document (`agents/doc_agent/spec_docs.py`) and the in-house code (the C source in `agents/code_agent/sample_repo/`) were written for this demo; they are not a real standard or any company's code.
 
 <!-- video:start -->
-![Demo video](demo_video/poster.png)
+[![Demo video](demo_video/poster.png)](https://youtu.be/ybavH_hyQBE)
+https://youtu.be/ybavH_hyQBE
 <!-- video:end -->
 
 The video was made with the method in [demo_video/](demo_video/README.md). It also plays on slide 3 of the web deck, whose link is in this repo's About.

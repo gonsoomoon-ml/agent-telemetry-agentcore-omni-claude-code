@@ -3,7 +3,7 @@
 **AgentCore Runtime에 올리고, CloudWatch Omni로 찾고, Claude Code로 고칩니다**
 
 <!-- links:start -->
-한국어 | [English](README.en.md) | 웹 덱: 이 리포의 About에 있는 링크
+한국어 | [English](README.en.md) | 웹 덱: 이 리포의 About에 있는 링크 | [영상 (YouTube)](https://youtu.be/ybavH_hyQBE)
 <!-- links:end -->
 
 AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입니다.
@@ -18,7 +18,8 @@ AgentCore와 CloudWatch Omni를 활용한 에이전트 텔레메트리 데모입
 샘플 데이터는 모두 지어낸 것입니다. 표준 문서(`agents/doc_agent/spec_docs.py`)와 사내 코드(`agents/code_agent/sample_repo/`의 C 소스)는 데모를 위해 만들었고, 실제 표준이나 회사의 코드가 아닙니다.
 
 <!-- video:start -->
-![데모 영상](demo_video/poster.png)
+[![데모 영상](demo_video/poster.png)](https://youtu.be/ybavH_hyQBE)
+https://youtu.be/ybavH_hyQBE
 <!-- video:end -->
 
 영상은 [demo_video/](demo_video/README.md)의 방법으로 만들었습니다. 영상은 웹 덱의 3장에서도 재생되고, 웹 덱의 링크는 이 리포의 About에 있습니다.
