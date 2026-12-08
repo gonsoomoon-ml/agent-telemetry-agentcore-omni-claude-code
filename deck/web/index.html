@@ -236,7 +236,7 @@
       <div class="col"><div class="sh c2">에이전트 하나를 Runtime에 올립니다</div><div class="cell c2">내용 기록, 환경 이름, Transaction Search 설정을 함께 넣습니다.</div></div>
       <div class="col"><div class="sh c3">느린 질문 하나를 따라갑니다</div><div class="cell c3">콘솔에서 알아채고, Omni에서 추적하고, <span class="nw">Claude Code</span>로 원인을 묻습니다.</div></div>
     </div>
-    <p class="repo"><a id="repo-link">agent-telemetry-agentcore-omni-claude-code</a></p>
+    <p class="repo"><a id="repo-link" href="https://github.com/gonsoomoon-ml/agent-telemetry-agentcore-omni-claude-code">agent-telemetry-agentcore-omni-claude-code</a></p>
     <template class="notes-src"><li>내용 기록: AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true로 두어야 모델의 입력과 출력, 도구 호출의 내용이 스팬에 남습니다.</li><li>환경 이름: OTEL_RESOURCE_ATTRIBUTES에 deployment.environment.name을 넣으면 Omni가 환경별로 나눠 보여 줍니다.</li><li>Transaction Search: 트레이스를 받는 계정과 리전에서 켭니다. 켜기 전에 보낸 트레이스는 검색되지 않습니다.</li><li>데모의 샘플 표준 문서와 샘플 코드는 이 데모를 위해 지어낸 것이며, 실제 표준이나 사내 코드가 아닙니다.</li></template>
     <template class="refs-src"><li>1. Send AI agent telemetry (Amazon CloudWatch 사용 설명서) — <a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html">https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html</a></li><li>2. Add observability to your Amazon Bedrock AgentCore resources (Amazon Bedrock AgentCore 개발자 안내서) — <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html">https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html</a></li></template>
   </section>
