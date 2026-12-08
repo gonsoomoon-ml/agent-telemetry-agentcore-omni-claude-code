@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -20,6 +21,27 @@ BUILD = VIDEO / "scripts" / "build.py"
 SCENES = VIDEO / "scenes"
 if not BUILD.exists(): pytest.skip("no demo_video folder in this checkout", allow_module_level=True)   # the demo stands without the video
 OK = "에이전트가 질문에 답합니다"                         # a caption that keeps every rule
+# The lowest Node that runs the scene lib through js() and the session tool: top-level await in an ES module (the
+# helper's own code, lib/plugin.mjs, tools/omni_session.mjs) runs without a flag from Node 14.8; claude.mjs's ?. and ??
+# need 14.0. Node 12 stops with a SyntaxError at the first await.
+NODE_LEAST = (14, 8)
+
+
+def need(*tools: str, path: str | None = None) -> None:
+    """Skip the test, naming what is missing, when one of the command-line tools it runs is not on PATH (or on `path`,
+    for a test that gives its scripts a PATH of its own). The demo's own tests need none of them."""
+    missing = [t for t in tools if shutil.which(t, path=path) is None]
+    if missing:
+        pytest.skip(f"needs {', '.join(missing)} on PATH (a tool of the video's recording, not of the demo)")
+
+
+def need_node() -> None:
+    """need("node"), and a Node of NODE_LEAST or later."""
+    need("node")
+    shown = subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+    found = tuple(int(n) for n in re.findall(r"\d+", shown)[:2])
+    if found < NODE_LEAST:
+        pytest.skip(f"needs Node {NODE_LEAST[0]}.{NODE_LEAST[1]} or later (top-level await); found {shown}")
 
 
 def _load():
@@ -263,6 +285,12 @@ def test_a_build_without_the_figures_pictures_stops_in_one_line(tmp_path, monkey
     assert "architecture-f1-ko.png" in err and "chapter-5-f2-ko.png" in err
 
 
+def test_video_readme_says_what_was_hidden_and_what_each_tool_is_for():
+    # here, not in test_readme.py: this module is skipped in a checkout without demo_video/
+    text = (VIDEO / "README.md").read_text()
+    assert all(w in text for w in ("demo-video", "Playwright", "ttyd", "ffmpeg", "Polly", "aws-core", "가렸습니다", "4배", "잘라"))
+
+
 def test_the_demo_does_not_depend_on_the_video_folder():
     for path in list((REPO / "telemetry_demo").glob("*.py")) + list((REPO / "scripts").glob("*.py")) + list((REPO / "agents").rglob("*.py")):
         assert "demo_video" not in path.read_text(), path
@@ -309,6 +337,7 @@ def test_record_sh_refuses_bad_usage_an_unknown_take_or_a_missing_tool_before_re
 
 
 def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_only_the_line_and_the_kind(tmp_path):
+    need("perl")
     check = SCENES / "lib" / "check_texts.sh"
     texts = tmp_path / "take.texts.txt"
     env = isolated(tmp_path)
@@ -330,6 +359,7 @@ def test_the_text_check_finds_an_account_id_an_address_or_a_key_id_and_prints_on
 
 
 def run_check(tmp_path, text, words=""):
+    need("perl")
     f = tmp_path / "t.txt"; f.write_text(text)
     return subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(f)],
                           env=isolated(tmp_path, DEMO_PRIVATE_WORDS=words), capture_output=True, text=True)
@@ -346,6 +376,7 @@ def test_clean_text_passes(tmp_path):
 
 
 def test_private_words_can_come_from_a_file(tmp_path):
+    need("perl")
     words = tmp_path / "private-words.txt"; words.write_text("demo-recorder\n")
     texts = tmp_path / "t.txt"; texts.write_text("ok line\nrole demo-recorder\n")
     r = subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(texts)], capture_output=True, text=True,
@@ -390,6 +421,7 @@ def _listing(folder: Path) -> list:
 
 
 def test_record_sh_works_only_in_its_output_folder_and_never_on_the_real_takes(tmp_path):
+    need("jq", "perl")
     real = _listing(VIDEO / "out" / "raw")
     env = isolated(tmp_path, **fake_tools(tmp_path))
     out = tmp_path / "out"
@@ -399,7 +431,7 @@ def test_record_sh_works_only_in_its_output_folder_and_never_on_the_real_takes(t
     r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=30)
     assert r.returncode == 1 and take.read_bytes() == b"a take" and not (out / "raw" / "old").exists()
     # every check passed (stand-in words and session): the take recorded before moves aside, in this folder only
-    words.write_text("demo-recorder\n123456789012\n")
+    words.write_text("demo-recorder\n123456789012\n"); words.chmod(0o600)
     (out / "session" / "state.json").write_text('{"cookies": [], "origins": [], "omni": "https://omni.example.com"}')
     r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=30)
     assert r.returncode == 1 and "no camlog" in r.stdout                # the stand-in recorder writes nothing
@@ -409,11 +441,15 @@ def test_record_sh_works_only_in_its_output_folder_and_never_on_the_real_takes(t
 
 # A stand-in recorder: writes what record_demo.mjs writes for a take (camlog with --url and a page load of the
 # session's Omni origin, the two text files, a video and an error picture) and prints a page load, as the FAKE_*
-# variables say. All values are invented.
+# variables say. Like the real one, it films into a hash-named video in --out and gives it the take's name only at the
+# end; FAKE_KILL=self kills it there (SIGKILL), FAKE_KILL=wait waits there to be killed. All values are invented.
 FAKE_RECORDER = """
 import fs from 'node:fs';
 const a = process.argv, opt = n => a[a.indexOf(n) + 1], out = opt('--out'), name = opt('--name');
 const ok = process.env.FAKE_OK !== 'no', skip = process.env.FAKE_SKIP || '';
+fs.writeFileSync(`${out}/0f3a9c2e7b.webm`, 'video so far');
+if (process.env.FAKE_KILL === 'self') process.kill(process.pid, 'SIGKILL');
+if (process.env.FAKE_KILL === 'wait') await new Promise(done => setTimeout(done, 60000));
 const page = JSON.parse(fs.readFileSync(process.env.DEMO_VIDEO_OUT + '/session/state.json', 'utf8')).omni + '/home/';
 console.log(`[1.0s] load ${page} for 123456789012 (1234-5678-9012) someone-private`);
 const camlog = JSON.stringify({ name, url: opt('--url'), ok, errors: [], duration_s: 2,
@@ -422,7 +458,7 @@ fs.writeFileSync(`${out}/${name}.camlog.json`, process.env.FAKE_CAMLOG === 'trun
 const shown = process.env.FAKE_TEXT || 'Total traces 18', frameShown = process.env.FAKE_FRAMETEXT || 'Total traces 18';
 if (!skip.includes('texts')) fs.writeFileSync(`${out}/${name}.texts.txt`, `== 1.5 wide\\n${shown}\\n`);
 if (!skip.includes('frametext')) fs.writeFileSync(`${out}/${name}.frametext.txt`, `== 1.5 wide\\n${frameShown}\\n`);
-fs.writeFileSync(`${out}/${name}.webm`, 'video');
+fs.renameSync(`${out}/0f3a9c2e7b.webm`, `${out}/${name}.webm`);
 if (!ok) fs.writeFileSync(`${out}/${name}.error.png`, 'picture');
 process.exit(ok ? 0 : 1);
 """
@@ -431,10 +467,12 @@ FAKE_HOST, FAKE_ORIGIN = "omni-main.example.com", "https://someone-private.examp
 
 def private_take(tmp_path, **extra) -> dict:
     """isolated() for a console or omni take that passes record.sh's checks with the stand-in recorder."""
+    need("node", "jq", "perl")
     env = isolated(tmp_path, **fake_tools(tmp_path), OMNI_HOST=FAKE_HOST, **extra)
     (tmp_path / "plugin" / "record_demo.mjs").write_text(FAKE_RECORDER)
     session = tmp_path / "out" / "session"
     (session / "private-words.txt").write_text("someone-private\n123456789012\n1234-5678-9012\n")
+    (session / "private-words.txt").chmod(0o600)
     (session / "state.json").write_text(json.dumps({"cookies": [], "origins": [], "omni": FAKE_ORIGIN}))
     return env
 
@@ -496,6 +534,65 @@ def test_a_console_take_with_both_text_files_clean_passes(tmp_path):
     assert (tmp_path / "out" / "raw" / "00-probe-console.webm").exists()
 
 
+def _everything(folder: Path) -> list[str]:
+    """Every file and folder under `folder`, relative to it."""
+    return sorted(str(f.relative_to(folder)) for f in folder.rglob("*"))
+
+
+def test_a_take_is_recorded_in_a_run_folder_and_ends_with_its_files_in_raw(tmp_path):
+    r = run_take("00-probe-console", tmp_path)
+    assert r.returncode == 0, r.stdout
+    assert _everything(tmp_path / "out" / "raw") == [f"00-probe-console.{e}" for e in
+                                                    ("camlog.json", "frametext.txt", "texts.txt", "webm")]
+
+
+@pytest.mark.parametrize("take", ["00-probe-console", "10-shell-take"])
+def test_a_killed_recorder_leaves_no_unnamed_video(tmp_path, take):
+    r = shell_take(tmp_path, FAKE_KILL="self") if take == "10-shell-take" else run_take(take, tmp_path, FAKE_KILL="self")
+    assert r.returncode == 1 and "no camlog" in r.stdout, r.stdout
+    assert _everything(tmp_path / "out" / "raw") == []
+
+
+def test_record_sh_killed_while_recording_removes_its_run_folder(tmp_path):
+    import signal
+    import time
+    env = private_take(tmp_path, FAKE_KILL="wait")
+    run = subprocess.Popen([str(SCENES / "record.sh"), "01-probe-omni"], env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    raw = tmp_path / "out" / "raw"
+    try:
+        for _ in range(200):                                       # until the recorder is filming
+            if list(raw.rglob("*.webm")):
+                break
+            time.sleep(0.05)
+        assert list(raw.rglob("*.webm")), "the stand-in recorder did not start"
+        os.killpg(run.pid, signal.SIGTERM)                          # as a terminal's Ctrl-C or a kill reaches them all
+        run.communicate(timeout=30)
+    finally:
+        if run.poll() is None:
+            os.killpg(run.pid, signal.SIGKILL); run.wait()
+    assert run.returncode != 0 and _everything(raw) == []
+
+
+def test_record_sh_does_not_film_with_a_words_file_others_can_read(tmp_path):
+    env = private_take(tmp_path)
+    words = tmp_path / "out" / "session" / "private-words.txt"
+    words.chmod(0o644)
+    r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=30)
+    assert r.returncode == 1 and "mode 600" in r.stdout and "someone-private" not in r.stdout
+    assert not (tmp_path / "out" / "raw").exists()
+
+
+def test_a_camlog_that_cannot_be_masked_is_deleted_and_the_take_fails(tmp_path):
+    bin_ = tmp_path / "failing"; bin_.mkdir()
+    (bin_ / "perl").write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n"); (bin_ / "perl").chmod(0o755)
+    env = private_take(tmp_path)
+    env["PATH"] = f"{bin_}:{env['PATH']}"
+    r = subprocess.run([str(SCENES / "record.sh"), "00-probe-console"], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 1 and "could not be masked" in r.stdout, r.stdout
+    assert _everything(tmp_path / "out" / "raw") == []
+
+
 def test_the_text_check_fails_on_the_recording_host_s_name(tmp_path):
     name = subprocess.run(["hostname"], capture_output=True, text=True).stdout.strip()
     if len(name) < 4:
@@ -505,6 +602,7 @@ def test_the_text_check_fails_on_the_recording_host_s_name(tmp_path):
 
 
 def test_the_text_check_notes_the_home_folder_path_without_failing(tmp_path):
+    need("perl")
     home = tmp_path / "somebody-home"; home.mkdir()
     f = tmp_path / "t.txt"; f.write_text(f"cd {home}\nTotal traces 18\n")
     r = subprocess.run(["bash", str(REPO / "demo_video/scenes/lib/check_texts.sh"), str(f)],
@@ -572,6 +670,36 @@ def test_console_login_writes_a_600_file_and_prints_no_token(tmp_path, monkeypat
     assert out.startswith("ok") and "2026-12-08" in out and "TOKEN-abcdefghij" not in out
 
 
+def test_console_login_keeps_its_session_folder_to_its_owner(tmp_path, monkeypatch):
+    monkeypatch.setattr(console_login, "signin_token", lambda creds: "TOKEN-abcdefghij")
+    creds = {"AccessKeyId": "id", "SecretAccessKey": "s", "SessionToken": "t"}
+    folder = tmp_path / "session"
+    console_login.write_link(folder, creds)
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    folder.chmod(0o755)                                            # a folder made before by something else
+    console_login.write_link(folder, creds)
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize("case", ["no OMNI_HOST", "no PLAYWRIGHT_ROOT", "no playwright in it"])
+def test_omni_session_deletes_the_sign_in_link_on_every_way_out(tmp_path, case):
+    need_node()
+    env = isolated(tmp_path)
+    session = tmp_path / "out" / "session"
+    link = session / "console-login.txt"
+    link.write_text("https://signin.example.com/federation?Action=login&SigninToken=TOKEN-abcdefghij\n")
+    if case != "no OMNI_HOST":
+        env["OMNI_HOST"] = FAKE_HOST
+    if case == "no playwright in it":
+        (tmp_path / "pw" / "node_modules" / "playwright").mkdir(parents=True)   # a folder, but no package in it
+        env["PLAYWRIGHT_ROOT"] = str(tmp_path / "pw")
+    r = subprocess.run(["node", str(VIDEO / "tools" / "omni_session.mjs")], capture_output=True, text=True, env=env,
+                       timeout=60)
+    assert r.returncode != 0 and not link.exists(), (case, r.stdout, r.stderr)
+    assert "TOKEN-abcdefghij" not in r.stdout + r.stderr and FAKE_HOST not in r.stdout + r.stderr
+    assert len(r.stdout.strip().splitlines()) == 1, r.stdout
+
+
 def test_console_login_says_one_masked_line_when_the_role_cannot_be_assumed(tmp_path, monkeypatch, capsys):
     def refuse(role):
         raise RuntimeError("AccessDenied: arn:aws:iam::123456789012:user/x is not authorized")
@@ -617,7 +745,10 @@ def test_claude_code_calls_bedrock_in_another_region_denies_the_aws_cli_and_read
 
 def test_operator_terminal_hides_the_machine():
     src = (REPO / "demo_video/tools/operator_pc/run.sh").read_text()
-    assert all(w in src for w in ("env -i", "운영자 $ ", "-i lo", "demo/fix", "uv sync", ".demo-state.json"))
+    assert all(w in src for w in ("env -i", "운영자 $ ", "demo/fix", "uv sync", ".demo-state.json"))
+    # ttyd listens on the loopback only (-i lo) and lets only its own pages open the terminal (-O, the origin check)
+    [ttyd] = [line for line in src.splitlines() if line.lstrip().startswith("nohup ttyd ")]
+    assert " -i lo " in ttyd and " -O " in ttyd, ttyd
     assert src.count("make_copy") >= 3      # defined once, called by prepare and by fresh
 
 
@@ -685,7 +816,11 @@ def _fake_bin(tmp_path) -> Path:
     return bin_
 
 
+OPERATOR_TOOLS = {"prepare": ("jq", "perl"), "fresh": ("perl",), "check": ("jq", "perl")}
+
+
 def _operator_run(repo, tmp_path, *args, **extra):
+    need(*{t for a in args for t in OPERATOR_TOOLS.get(a, ())}, path="/usr/bin:/bin")
     env = isolated(tmp_path, PATH=f"{_fake_bin_path(tmp_path)}:/usr/bin:/bin", **extra)
     return subprocess.run([str(repo / OPERATOR.relative_to(REPO) / "run.sh"), *args], capture_output=True, text=True,
                           env=env, timeout=60)
@@ -786,6 +921,7 @@ def test_no_aws_key_variable_reaches_the_operator_s_environment(tmp_path):
 
 
 def test_a_relative_output_folder_still_gives_an_absolute_home_and_trust_entry(tmp_path):
+    need(*OPERATOR_TOOLS["prepare"], path="/usr/bin:/bin")
     repo = _fake_repo(tmp_path, with_fix=False)
     env = isolated(tmp_path, PATH=f"{_fake_bin_path(tmp_path)}:/usr/bin:/bin", DEMO_VIDEO_OUT="out")
     r = subprocess.run([str(repo / OPERATOR.relative_to(REPO) / "run.sh"), "prepare"], capture_output=True, text=True,
@@ -1005,6 +1141,7 @@ def test_a_failed_omni_query_prints_its_kind_only(monkeypatch, tmp_path, capsys)
 def js(tmp_path, module: str, expression: str):
     """The value of a JavaScript expression over a scene lib module's exports (as JSON), with a stand-in plugin folder
     (an empty term.mjs): for the lib's pure functions; no browser, no terminal, no AWS."""
+    need_node()
     plugin = tmp_path / "plugin"; plugin.mkdir(exist_ok=True); (plugin / "term.mjs").write_text("")
     url = (SCENES / "lib" / module).as_uri()
     code = f"const m = await import({json.dumps(url)}); console.log(JSON.stringify({expression}));"
@@ -1045,3 +1182,149 @@ def test_last_answer_frames_claude_codes_last_text_up_to_the_row_above_the_end_l
     tools_only[5] = "● Read(agents/code_agent/code_tools.py)"
     assert js(tmp_path, "claude.mjs", f"m.lastAnswer({json.dumps(tools_only)})") is None
     assert js(tmp_path, "claude.mjs", "typeof m.answerRows") == "undefined"   # replaced, not kept beside it
+
+
+# ------------------------------------------------------------------- the voiced build's pieces, on small inputs
+
+LOG = [{"t": 12.0, "kind": "shot", "key": "a"}, {"t": 20.0, "kind": "shot", "key": "b"}, {"t": 25.0, "kind": "tap"},
+       {"t": 27.0, "kind": "tap"}]
+
+
+def test_split_piece_cuts_before_each_later_caption_and_keeps_the_ends():
+    part = build.piece("10-run", 10.0, 30.0, ko=[build.beat("shot:b", "둘째입니다", offset=1.0),
+                                                  build.beat("shot:a", "첫째입니다")])
+    first, second = build.split_piece(part, "ko", LOG)
+    assert (first["start"], first["end"], second["start"], second["end"]) == (10.0, 20.8, 20.8, 30.0)
+    assert [b["text"] for b in first["beats"]["ko"] + second["beats"]["ko"]] == ["첫째입니다", "둘째입니다"]
+    assert first["speed"] == second["speed"] == build.DEFAULT_SPEED and first["raw"] == "10-run"
+    one = build.piece("10-run", 10.0, 30.0, ko=[build.beat("shot:a", OK)])
+    assert build.split_piece(one, "ko", LOG) == [one] and build.split_piece(one, "ko", LOG)[0] is not one
+    lost = build.piece("10-run", 10.0, 30.0, ko=[build.beat("shot:a", OK), build.beat("shot:nowhere", OK)])
+    with pytest.raises(SystemExit, match="shot:nowhere"):
+        build.split_piece(lost, "ko", LOG)
+
+
+def _window(monkeypatch, tmp_path, *pieces) -> list[str]:
+    """window_problems on one take (30 s long, camlog LOG) cut into the given pieces."""
+    raw = tmp_path / "raw"; raw.mkdir(exist_ok=True)
+    (raw / "10-run.camlog.json").write_text(json.dumps({"log": LOG}))
+    monkeypatch.setattr(build, "take_seconds", lambda path: 30.0)
+    return build.window_problems({"clips": {"10-run": list(pieces)}}, "ko", raw, {"10-run"})
+
+
+def test_window_problems_names_each_piece_and_caption_that_does_not_fit(monkeypatch, tmp_path):
+    good = build.piece("10-run", 10.0, 30.0, ko=[build.beat("shot:a", OK, dur=3), build.beat("shot:b", OK)])
+    assert _window(monkeypatch, tmp_path, good) == []
+    cases = {
+        "does not start before it ends": build.piece("10-run", 20.0, 20.0),
+        "beyond the take": build.piece("10-run", 10.0, 31.0),
+        "does not hold": build.piece("10-run", 10.0, 30.0, ko=[build.beat("shot:nowhere", OK)]),
+        "outside its piece": build.piece("10-run", 13.0, 30.0, ko=[build.beat("shot:a", OK)]),
+        "before its end": build.piece("10-run", 10.0, 22.0, ko=[build.beat("shot:b", OK)]),
+        "runs into the next caption": build.piece("10-run", 10.0, 30.0, ko=[build.beat("shot:a", OK, dur=7),
+                                                                            build.beat("shot:b", OK)]),
+    }
+    for words, part in cases.items():
+        found = _window(monkeypatch, tmp_path, part)
+        assert len(found) == 1 and words in found[0] and found[0].startswith("10-run.1: "), (words, found)
+
+
+def test_say_problems_wants_hamnida_sentences_no_banned_character_and_hangul_once_read():
+    assert build.say_problems("Claude Code가 원인을 찾습니다. 그리고 고칩니다.", "ko") == []
+    assert build.say_problems("마지막 문장은 마침표가 없어도 됩니다", "ko") == []
+    assert build.say_problems("  ", "ko") == ["the narration is empty"] and build.say_problems(None, "ko") != []
+    [line] = build.say_problems("원인을 찾았다. 고칩니다.", "ko")
+    assert "원인을 찾았다." in line and "니다." in line
+    assert len(build.say_problems("원인 → 수정입니다.", "ko")) == 1
+    [line] = build.say_problems("Kiro가 39번 부릅니다.", "ko")
+    assert "'Kiro', '39'" in line and "READINGS" in line
+
+
+def test_frame_problems_keeps_a_box_given_as_numbers_inside_the_frame():
+    assert build.frame_problems([0, 0, 1920, 1080]) == [] and build.frame_problems("shot:slow_row") == []
+    assert build.frame_problems(None) == [] and build.frame_problems([[10, 10, 100, 40], [20, 60, 100, 40]]) == []
+    assert build.frame_problems([1919.6, 0, 1, 10]) != [] and build.frame_problems([1900, 0, 20.4, 10]) == []
+    for bad in ([1900, 0, 40, 10], [0, 0, 0, 10], [-1, 0, 10, 10], [0, 1000, 10, 81]):
+        [line] = build.frame_problems(bad)
+        assert "outside the 1920x1080 frame" in line, bad
+    assert build.frame_problems([0, 0, 10]) == ["the box [0, 0, 10] needs four numbers [x, y, w, h]"]
+    assert len(build.frame_problems([[10, 10, 100, 40], [0, 0, "w", 10]])) == 1
+
+
+def test_voiced_manifest_groups_a_take_s_pieces_and_carries_each_voice():
+    spec = copy.deepcopy(build.SPEC)
+    spec["reels"] = {"main": ["card-intro", "10-run"]}
+    spec["clips"] = {"10-run": [build.piece("10-run", 0.0, 10.0, ko=[build.beat("shot:a", OK, say="봅니다.")]),
+                                build.piece("10-run", 10.0, 20.0),
+                                build.piece("10-run", 20.0, 30.0, ko=[build.beat("shot:b", OK)])]}
+    m = build.voiced_manifest(spec, "main", "ko", {"card-intro": 0.3, "10-run.1": 1.5})
+    card, one, two, three = m["segments"]
+    assert card == {"image": "cards/ko/card-intro.png", "seconds": 4, "voice": "voice/ko/card-intro.mp3", "voice_at": 0.3}
+    assert one == {"file": "clips/ko-voice/10-run.1.mp4", "group": "10-run", "fade_out": 0,
+                   "voice": "voice/ko/10-run.1.mp3", "voice_at": 1.5}
+    assert two == {"file": "clips/ko-voice/10-run.2.mp4", "group": "10-run", "fade_in": 0, "fade_out": 0}
+    assert three == {"file": "clips/ko-voice/10-run.3.mp4", "group": "10-run.3", "fade_in": 0}   # a caption, no voice
+    assert (m["voice_gap"], m["voice_tail"], m["loudness"]) == (build.VOICE_GAP, build.VOICE_TAIL, build.LOUDNESS)
+
+
+DIALOG = ["● Bash(uv run python scripts/destroy.py)", "────────────────────────────────", " Bash command", "",
+          "   uv run python scripts/destroy.py", "   Delete the demo", "", " Do you want to proceed?", " ❯ 1. Yes",
+          "   2. No", "", " Esc to cancel"]
+OWN_QUESTION = ["● 어떤 방법으로 고칠까요?", "", " ❯ 1. search_code 도구 하나로 바꿉니다", "   2. read_file이 여러 파일을 읽게 합니다", ""]
+NUMBERED_ANSWER = ["● 바꾼 것:", "  1. 도구를 바꿨습니다", "  2. 테스트를 고쳤습니다", "❯ "]
+
+
+def test_question_finds_a_dialog_by_its_option_rows_and_an_answer_list_is_none(tmp_path):
+    found = js(tmp_path, "claude.mjs", f"[m.question({json.dumps(DIALOG)}), m.question({json.dumps(OWN_QUESTION)}), "
+               f"m.question({json.dumps(NUMBERED_ANSWER)})]")
+    assert found[0] == {"row": 7, "top": 1, "end": 9, "kind": "shell", "text": "Do you want to proceed?"}
+    assert found[1] == {"row": 0, "top": 0, "end": 3, "kind": "unknown", "text": "● 어떤 방법으로 고칠까요?"}
+    assert found[2] is None
+    rows = [" ❯ 1. Yes", "   2. No", "  2. Yes, and don't ask again", "  2. 테스트를 고쳤습니다", "❯ ", " ❯ 3. 다른 방법"]
+    assert js(tmp_path, "claude.mjs", f"{json.dumps(rows)}.map(m.isOption)") == [True, True, True, False, False, True]
+
+
+# ------------------------------------------------------------------- the voiced build's plugin steps, faked
+
+def _fake_plugin(tmp_path) -> tuple[Path, Path]:
+    """A stand-in plugin folder whose three scripts only write down how they were called (one JSON list a line)."""
+    plugin, log = tmp_path / "plugin", tmp_path / "calls.jsonl"
+    plugin.mkdir()
+    for name in ("edit_demo.py", "make_cards.py", "check_demo.py"):
+        (plugin / name).write_text(f"import json, sys\nopen({str(log)!r}, 'a').write(json.dumps(sys.argv) + '\\n')\n")
+    return plugin, log
+
+
+def _calls(log: Path) -> list[list[str]]:
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def test_the_voiced_build_draws_the_cards_it_uses_every_time(tmp_path):
+    # a card picture made before is drawn again: a changed card text never sits under the old picture
+    plugin, log = _fake_plugin(tmp_path)
+    out = tmp_path / "out"
+    (out / "cards" / "ko").mkdir(parents=True)
+    for name in ("card-intro", "card-closing"):
+        (out / "cards" / "ko" / f"{name}.png").write_bytes(b"an old picture")
+    v = {**copy.deepcopy(build.SPEC), "clips": {}, "reels": {"main": ["card-intro", "card-closing"]}}
+    v["cards"]["ko"]["card-intro"]["title"] = "새 이름"
+    build._clips_cards_and_voices(plugin, v, "ko", out)
+    calls = _calls(log)
+    assert [Path(c[0]).name for c in calls] == ["make_cards.py", "edit_demo.py"] and calls[1][1] == "voice"
+    assert calls[0][1:] == [str(out / "voice" / "ko" / "cards.json"), "--out", str(out / "cards" / "ko")]
+    cards = json.loads((out / "voice" / "ko" / "cards.json").read_text())
+    assert list(cards) == ["card-intro", "card-closing"] and ["title", "새 이름"] in cards["card-intro"]["lines"]
+    assert cards["card-closing"]["seconds"] == build.SPEC["cards"]["ko"]["card-closing"]["seconds"]
+
+
+def test_the_voiced_build_writes_the_subtitle_file_after_the_audit(tmp_path):
+    plugin, log = _fake_plugin(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()                                                    # the reel step runs in it
+    v = {**copy.deepcopy(build.SPEC), "clips": {}, "reels": {"main": ["card-intro"]}}
+    build._reel_and_checks(plugin, v, "main", "ko", out)
+    calls = _calls(log)
+    assert [c[1] for c in calls] == ["reel", "audit", "sheet", "subtitles"]
+    reels = out / "reels"
+    assert calls[-1][2:] == [str(reels / "agent-telemetry-main-ko-voice.voice.json"), "--lines",
+                             str(out / "voice" / "ko" / "lines.json"), "--out", str(reels / "agent-telemetry-main-ko-voice.srt")]

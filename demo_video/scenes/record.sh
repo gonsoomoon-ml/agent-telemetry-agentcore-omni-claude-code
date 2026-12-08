@@ -11,10 +11,13 @@
 # the text check can tell when the hiding failed; the words file also holds the account number (a line of 12 digits,
 # and its NNNN-NNNN-NNNN form). The recorder opens the first surface the storyboard names (for omni a placeholder URL:
 # the storyboard opens the session's own Omni origin, and no host reaches the camlog).
-# The take goes to demo_video/out/raw/<take>.webm with its camlog (<take>.camlog.json), the text of the screen at each
-# shot and of every screen a Claude Code session showed (<take>.texts.txt) and the recorder's text of every frame it
-# kept (<take>.frametext.txt); a take recorded before is moved to demo_video/out/raw/old/ first. What the recorder
-# prints and its camlog are masked: the Omni hosts, 12-digit numbers, NNNN-NNNN-NNNN and the private words. Then this
+# The recorder films into a run folder of its own, demo_video/out/raw/<take>.run.XXXXXX (it names its video only at the
+# end); its named files then move to demo_video/out/raw/<take>.webm with its camlog (<take>.camlog.json), the text of
+# the screen at each shot and of every screen a Claude Code session showed (<take>.texts.txt) and the recorder's text
+# of every frame it kept (<take>.frametext.txt), and the run folder goes, with anything unnamed a stopped or killed
+# recorder left in it; a take recorded before is moved to demo_video/out/raw/old/ first. What the recorder prints and
+# its camlog are masked: the Omni hosts, 12-digit numbers, NNNN-NNNN-NNNN and the private words (a camlog that cannot
+# be masked is deleted, and the take fails). The words file must have mode 600. Then this
 # prints the shots, the notes and any shot whose selector matched nothing, and looks for an account number, an e-mail
 # address, an access key ID or a private word in both text files (lib/check_texts.sh, which prints only the line
 # numbers and kinds; it looks for the host's name too); a console or omni take without texts.txt, and any take without
@@ -22,7 +25,8 @@
 # console or omni take that fails keeps no video, no error picture and no text file (they may show a sign-in page with
 # the account number; the check's findings are printed first), and neither does a take of any surface whose text check
 # failed; a shell take that fails for another reason keeps its files (the storyboard is mended with them).
-# Every file of an earlier run of the take is moved to raw/old/ before the recorder starts.
+# Every file of an earlier run of the take is moved to raw/old/ before the recorder starts. On every exit, an interrupt
+# or a kill (SIGINT, SIGTERM, SIGHUP) included, the run folder is removed.
 # Everything it reads and writes under demo_video/out/ (raw/, session/) is under DEMO_VIDEO_OUT when that is set
 # (the tests point it at a temporary folder); the messages name the default paths.
 # Needs DEMO_VIDEO_PLUGIN (the plugin's scripts folder) and PLAYWRIGHT_ROOT (a folder with node_modules/playwright).
@@ -76,6 +80,9 @@ for s in "${surfaces[@]}"; do
       grep -qxE '[0-9]{12}' "$words_file" 2>/dev/null || {
         echo "the surface '$s' is not filmed: the private words file has no line with the account number (12 digits);" \
              "add it, and its NNNN-NNNN-NNNN form, to demo_video/out/session/private-words.txt (mode 600)"; exit 1; }
+      [ "$(stat -c %a "$words_file")" = 600 ] || {
+        echo "the surface '$s' is not filmed: the private words file must have mode 600 (only its owner reads it):" \
+             "chmod 600 demo_video/out/session/private-words.txt"; exit 1; }
       [ -f "$session" ] || {
         echo "the surface '$s' needs the saved sign-in session (demo_video/out/session/state.json): $again"; exit 1; }
       if [ "$s" = console ] && [ -z "$(find "$session" -mmin -50)" ]; then
@@ -129,8 +136,10 @@ mask() {
 # before). The same for a take of any surface whose text check failed (text_failed): its screens showed something
 # private. The camlog stays: it is masked.
 text_failed=false
+run=""
 forget_failed_take() {
   local rc=$?
+  [ -z "$run" ] || rm -rf "$run"                  # what a stopped or killed recorder left: unnamed, never kept
   if [ "$rc" -ne 0 ] && { $private || $text_failed; }; then
     for ext in webm error.png texts.txt frametext.txt; do
       if [ -e "$raw/$take.$ext" ]; then
@@ -143,13 +152,31 @@ forget_failed_take() {
   return "$rc"
 }
 trap forget_failed_take EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+run="$(mktemp -d "$raw/$take.run.XXXXXX")"
 status=0
 node "$plugin/record_demo.mjs" --url "${url[${surfaces[0]}]}" --storyboard "$here/$take/storyboard.mjs" --name "$take" \
-  --out "$raw" --max-seconds "$max" --playwright-root "$PLAYWRIGHT_ROOT" --lang "$lang" 2>&1 | mask || status=$?
+  --out "$run" --max-seconds "$max" --playwright-root "$PLAYWRIGHT_ROOT" --lang "$lang" 2>&1 | mask || status=$?
+
+# the camlog masked in the run folder (a camlog that cannot be masked goes, and the take fails), then the take's named
+# files into raw/ and the run folder away
+if [ -f "$run/$take.camlog.json" ]; then
+  if mask <"$run/$take.camlog.json" >"$run/$take.camlog.masked"; then
+    mv "$run/$take.camlog.masked" "$run/$take.camlog.json"
+  else
+    rm -f "$run/$take.camlog.json" "$run/$take.camlog.masked"
+    echo "the camlog could not be masked: deleted, and the take fails"; exit 1
+  fi
+fi
+for ext in $EXTS; do
+  [ ! -e "$run/$take.$ext" ] || mv "$run/$take.$ext" "$raw/$take.$ext"
+done
+rm -rf "$run"; run=""
 
 camlog="$raw/$take.camlog.json"
 if [ -f "$camlog" ]; then
-  mask <"$camlog" >"$camlog.masked" && mv "$camlog.masked" "$camlog"
   if summary="$(jq -r '"\(.duration_s | floor) s, ok \(.ok), page errors \(.errors | length)"' "$camlog")" &&
      shots="$(jq -r '.log[] | if .kind == "shot" then "\(.t)\tshot \(.key)\(if .label then "\t" + .label else "" end)\(if .missing then "\tMISSING: the selector matched nothing" else "" end)"
                      else "\(.t)\t\(.kind)\(if .message then "\t" + .message else "" end)" end' "$camlog")" &&
