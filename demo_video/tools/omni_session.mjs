@@ -5,9 +5,10 @@
 // console's federated session. Continue opens a tab that may land on another endpoint of the same Omni domain (a
 // custom endpoint, whose name is a private word): the session holds there, so that origin is where the takes go.
 // Writes demo_video/out/session/state.json (cookies and localStorage of both, and `omni`, the signed-in Omni origin;
-// mode 600) for lib/session.mjs and deletes the link, on every way out (a missing setting or a failure too: a link is
-// used once). Prints no link, token, cookie, host or account; on a failure one line with the page's path. The role
-// session lasts one hour: run both tools again when it ends.
+// mode 600) for lib/session.mjs and deletes the link, on every way out of its own (a missing setting or a failure too:
+// a link is used once). A kill signal while the browser is open leaves the link file: delete it by hand then. Prints
+// no link, token, cookie, host or account; on a failure one line with the page's path. The role session lasts one
+// hour: run both tools again when it ends.
 // Needs OMNI_HOST and PLAYWRIGHT_ROOT (a folder with node_modules/playwright).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ const stateFile = path.join(folder, 'state.json');
 const AGAIN = 'run demo_video/tools/console_login.py first';
 
 function stop(message) { console.log(message); process.exitCode = 1; }
-/** The sign-in link is a credential: it goes on every way out, used or not. */
+/** The sign-in link is a credential: it goes on every way out of this script's own, used or not. */
 const forget = () => fs.rmSync(linkFile, { force: true });
 function quit(message, code) { stop(message); forget(); process.exit(code); }
 

@@ -458,7 +458,7 @@ const a = process.argv, opt = n => a[a.indexOf(n) + 1], out = opt('--out'), name
 const ok = process.env.FAKE_OK !== 'no', skip = process.env.FAKE_SKIP || '';
 fs.writeFileSync(`${out}/0f3a9c2e7b.webm`, 'video so far');
 if (process.env.FAKE_KILL === 'self') process.kill(process.pid, 'SIGKILL');
-if (process.env.FAKE_KILL === 'wait') await new Promise(done => setTimeout(done, 60000));
+if (process.env.FAKE_KILL === 'wait') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);
 const page = JSON.parse(fs.readFileSync(process.env.DEMO_VIDEO_OUT + '/session/state.json', 'utf8')).omni + '/home/';
 console.log(`[1.0s] load ${page} for 123456789012 (1234-5678-9012) someone-private`);
 const camlog = JSON.stringify({ name, url: opt('--url'), ok, errors: [], duration_s: 2,
