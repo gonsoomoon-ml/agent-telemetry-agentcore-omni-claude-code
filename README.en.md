@@ -21,7 +21,7 @@ All sample data is invented. The standard document (`agents/doc_agent/spec_docs.
 ![Demo video](demo_video/poster.png)
 <!-- video:end -->
 
-The video was made with the method in [demo_video/](demo_video/README.md).
+The video was made with the method in [demo_video/](demo_video/README.md). It also plays on slide 3 of the web deck, whose link is in this repo's About.
 
 ## Results
 
@@ -44,7 +44,7 @@ Total tokens differ by a factor of 94.5. Before the fix, the code agent reads fi
 1. A user (an engineer) sends a design question to the document agent, which looks up the standard document.
 2. The document agent calls the code agent, which reads the in-house code files and returns where the answer is implemented.
 3. Both agents call the model (Claude Sonnet 5.5) on Amazon Bedrock.
-4. Both Runtimes send their spans to CloudWatch (built-in instrumentation). There, two screens serve the operator: GenAI Observability in the CloudWatch console, where the operator notices which agent uses the most tokens and cost, and CloudWatch Omni, where the operator traces, compares and sets alerts.
+4. Both Runtimes send their spans to CloudWatch (built-in instrumentation). There, two screens serve the operator: GenAI Observability in the CloudWatch console, where the operator notices which agent uses the most tokens and costs the most, and CloudWatch Omni, where the operator traces, compares and sets alerts.
 5. The developer asks Claude Code, with the Omni skills of the aws-core plugin, for the cause. Claude Code queries the spans in Omni and creates the alert.
 6. Claude Code fixes the code agent and deploys the fix.
 
@@ -55,6 +55,13 @@ Total tokens differ by a factor of 94.5. Before the fix, the code agent reads fi
 - [uv](https://docs.astral.sh/uv/) (a tool that manages Python packages and virtual environments).
 - CloudWatch Transaction Search must be turned on ([how to turn it on](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html)). If it is off, spans do not reach Omni and no measurement file is written. This demo does not change this setting.
 - One CloudWatch Omni space. The demo does not create a space; it uses one that already exists.
+- The credentials that run the scripts need permission to call the APIs below. The list was taken from the code (`telemetry_demo/`) as what `scripts/deploy.py`, `destroy.py`, `alert.py`, `invoke.py` and `measure.py` call; it has not been tried as a policy.
+  - Amazon S3: `s3:ListAllMyBuckets`, `s3:CreateBucket`, `s3:PutObject`, `s3:ListBucket`, `s3:DeleteObject`, `s3:DeleteBucket`
+  - IAM: `iam:GetRole`, `iam:CreateRole`, `iam:PutRolePolicy`, `iam:PassRole` (the execution role is passed to Runtime), `iam:DeleteRolePolicy`, `iam:DeleteRole`
+  - AgentCore: `bedrock-agentcore:ListAgentRuntimes`, `bedrock-agentcore:CreateAgentRuntime`, `bedrock-agentcore:GetAgentRuntime`, `bedrock-agentcore:UpdateAgentRuntime`, `bedrock-agentcore:DeleteAgentRuntime`, `bedrock-agentcore:InvokeAgentRuntime`
+  - CloudWatch Logs: `logs:DescribeLogGroups`, `logs:DeleteLogGroup`
+  - CloudWatch Omni (boto3 client `cloudwatchomni`; the IAM action names were not checked, so these are the API names): `StartTelemetryQuerySession`, `StartTelemetryQuery`, `GetTelemetryQueryResults`, `StopTelemetryQuerySession`, `ListSpaces`, `ListAccessProfiles`, `CreateAlert`, `GetAlert`, `ListAlerts`, `DeleteAlert`
+  - AWS STS: `GetCallerIdentity` (reads the account number)
 
 Settings are passed as environment variables. Copy `.env.example` to `.env`, fill it in, and load it into your shell. `.env` is not committed to git.
 
@@ -99,10 +106,10 @@ uv run python scripts/destroy.py                           # deletes everything 
 - `measure.py run` overwrites the measurement files in the repo. To keep them under another name, give `--label` another name (`compare` reads `before` and `after`).
 - `scripts/demo_state.py before` puts the code back to its state before the fix, and `scripts/demo_state.py status` prints the current state.
 - `scripts/alert.py delete` deletes only the alert. `destroy.py` deletes the alert too.
-- `scripts/destroy.py` deletes without asking. It finds resources by name (Runtimes `agenttelemetry_*`, roles `agenttelemetry-*-agent`, buckets `agenttelemetry-code-*`, the Runtimes' log groups, the alert `agenttelemetry-code-agent-input-tokens`), so it also deletes a copy of this demo that someone else deployed in the same account. Deploy only one copy of this demo per account.
+- `scripts/destroy.py` deletes without asking. It finds resources by name (Runtimes `agenttelemetry_*`, roles `agenttelemetry-*-agent`, buckets `agenttelemetry-code-*`, the Runtimes' log groups, the alert `agenttelemetry-code-agent-input-tokens`), so it also deletes a copy of this demo that someone else deployed in the same account. Deploy only one copy of this demo per account. It does not delete the web deck published with `deck/publish.sh`; how to delete the deck is in [deck/README.md](deck/README.md).
 - If Claude Code created an alert with another name through the plugin's tools, `destroy.py` does not delete it. Delete it in Omni yourself. Trace data stays in CloudWatch.
 - The alert has no notification channel. Only its state changes.
-- `scripts/set_links.py` is for whoever publishes this repo. It writes the repo and YouTube addresses into this README, the Korean README and the deck. The deck's own address is not written to the repo's files; it is in this repo's About.
+- `scripts/set_links.py` is for whoever publishes this repo. It writes the YouTube address into this README, the Korean README and the deck, and the repo address into the deck only (both addresses are also kept in `links.json`). The deck's own address is not written to the repo's files; it is in this repo's About.
 
 ## What `deploy` creates
 

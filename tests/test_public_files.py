@@ -5,7 +5,7 @@ import re
 import struct
 from pathlib import Path
 
-from telemetry_demo import config
+from telemetry_demo import config, stats
 
 REPO = Path(__file__).resolve().parents[1]
 KO, EN = REPO / "README.md", REPO / "README.en.md"
@@ -55,6 +55,63 @@ def test_both_readmes_say_the_measured_medians():
         m = json.loads((REPO / f"measurements/{label}.json").read_text())["median"]
         for text in (KO.read_text(), EN.read_text()):
             assert f"{m['trace_seconds']:.1f}" in text and f"{m['total_tokens']:,}" in text
+
+
+def measured() -> tuple[dict, dict]:
+    return tuple(json.loads((REPO / f"measurements/{x}.json").read_text()) for x in ("before", "after"))
+
+
+def test_the_results_tables_hold_every_measured_median():
+    """Each row of both tables, as written, from the medians in measurements/ (a re-measure fails here until the
+    READMEs say the new numbers)."""
+    b, a = (f["median"] for f in measured())
+    rows = {
+        KO: [("트레이스 길이", "{:.1f}초", "trace_seconds"), ("총 토큰", "{:,}", "total_tokens"), ("모델 호출", "{}번", "llm_calls"),
+             ("도구 호출", "{}번", "tool_calls"), ("코드 에이전트 입력 토큰", "{:,}", "code_input_tokens")],
+        EN: [("Trace duration", "{:.1f} s", "trace_seconds"), ("Total tokens", "{:,}", "total_tokens"), ("Model calls", "{}", "llm_calls"),
+             ("Tool calls", "{}", "tool_calls"), ("Code agent input tokens", "{:,}", "code_input_tokens")],
+    }
+    for path, table in rows.items():
+        text = path.read_text()
+        for label, fmt, k in table:
+            cast = float if k == "trace_seconds" else int
+            row = f"| {label} | {fmt.format(cast(b[k]))} | {fmt.format(cast(a[k]))} |"
+            assert row in text, (path.name, row)
+
+
+def test_the_factor_runs_and_date_come_from_the_files():
+    before, after = measured()
+    b, a = before["median"], after["median"]
+    factor, runs, day = f"{b['total_tokens'] / a['total_tokens']:.1f}", int(b["runs"]), before["at"][:10]
+    assert int(a["runs"]) == runs and after["at"][:10] == day
+    ko, en = KO.read_text(), EN.read_text()
+    assert f"총 토큰은 {factor}배 차이입니다" in ko and f"Total tokens differ by a factor of {factor}." in en
+    assert f"각각 새 세션으로 {runs}번 실행하고" in ko and f"({day}, `us-west-2`)" in ko
+    assert f"run {runs} times before the fix and {runs} times after it" in en and f"({day}, `us-west-2`)" in en
+
+
+def test_the_cost_part_is_computed_from_the_runs():
+    """Input and output tokens are the medians of the runs' traces; the dollars are those medians at the list price the
+    README states (the price itself is not in the measurement files), to two significant figures."""
+    ko, en = KO.read_text(), EN.read_text()
+    price_in, price_out = map(int, re.search(r"입력 100만 토큰당 (\d+)달러, 출력 100만 토큰당 (\d+)달러", ko).groups())
+    assert f"${price_in} per million input tokens and ${price_out} per million output tokens" in en
+    cost = {}
+    for label, f, ko_label, en_label in zip(("before", "after"), measured(), ("수정 전", "수정 후"), ("Before the fix", "After the fix")):
+        tin = int(stats.median([r["trace"]["input_tokens"] for r in f["runs"]]))
+        tout = int(stats.median([r["trace"]["output_tokens"] for r in f["runs"]]))
+        cost[label] = (tin * price_in + tout * price_out) / 1e6
+        assert f"| {ko_label} | {tin:,} | {tout:,} | 약 {cost[label]:.2g}달러 |" in ko, label
+        assert f"| {en_label} | {tin:,} | {tout:,} | about ${cost[label]:.2g} |" in en, label
+        if label == "before":
+            runs, seconds, read = int(f["median"]["runs"]), f["median"]["trace_seconds"], round(tin, -4)
+    assert seconds < 60                                    # "1분 안에" / "in under a minute"
+    assert f"기본값인 {runs}번은 수정 전 상태에서 약 {round(runs * cost['before'])}달러" in ko
+    assert f"The default of {runs} runs costs about ${round(runs * cost['before'])} before the fix" in en
+    assert f"모델 비용이 약 {round((runs + 1) * cost['before'])}달러" in ko and f"model cost is about ${round((runs + 1) * cost['before'])}." in en
+    assert f"{runs + 1}번(`invoke.py --all`에서 1번, `measure.py run`에서 {runs}번)" in ko
+    assert f"{runs + 1} times in the state before the fix (once from `invoke.py --all` and {runs} times" in en
+    assert f"입력 토큰 약 {read // 10000}만 개" in ko and f"about {read:,} input tokens" in en
 
 
 def test_readmes_name_what_deploy_creates():
