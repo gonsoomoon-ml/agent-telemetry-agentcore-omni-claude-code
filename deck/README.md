@@ -25,7 +25,7 @@ python3 "$DECK_WEB/scripts/capture.py" deck/web/index.html deck/out/            
 
 ## 영상 파일
 
-YouTube 주소가 생기기 전까지 3장의 플레이어는 덱 옆의 `web/video/agent-telemetry-main-ko-voice.mp4`를 재생합니다. 영상에는 자막이 입혀 있으므로, 같은 문장의 자막 트랙(`web/video/agent-telemetry-main-ko-voice.vtt`)은 꺼진 채로 시작하고 보는 사람이 플레이어의 메뉴에서 켭니다. `demo_video`의 빌드는 `.mp4`와 `.srt`를 만들고, `.vtt`는 아래 명령으로 `.srt`에서 만듭니다. 리포 최상위에서 실행합니다.
+YouTube 주소가 생기기 전까지 3장의 플레이어는 덱 옆의 `web/video/agent-telemetry-main-ko-voice.mp4`를 재생합니다. 영상에는 자막이 입혀 있으므로, 내레이션 문장을 담은 자막 트랙(`web/video/agent-telemetry-main-ko-voice.vtt`)은 꺼진 채로 시작하고 보는 사람이 플레이어의 메뉴에서 켭니다. `demo_video`의 빌드는 `.mp4`와 `.srt`를 만들고, `.vtt`는 아래 명령으로 `.srt`에서 만듭니다. 리포 최상위에서 실행합니다.
 
 ```bash
 mkdir -p deck/web/video
@@ -41,7 +41,7 @@ ffmpeg -i demo_video/out/reels/agent-telemetry-main-ko-voice.srt deck/web/video/
 DECK_WEB=<deck-web 스킬의 폴더> bash deck/publish.sh
 ```
 
-처음 실행하면 `us-west-2`에 아래 세 가지를 만들어 공개 주소가 생깁니다. 그다음부터는 파일을 올리고 캐시를 비우기만 합니다. 출력의 계정 번호는 `<ACCOUNT>`로 가려지고, `URL  https://…/`로 시작하는 줄이 덱의 주소입니다.
+처음 실행하면 아래 세 가지를 만들어 공개 주소가 생깁니다(버킷은 `us-west-2`에 만들고, 나머지 둘은 리전이 없는 CloudFront 리소스입니다). 그다음부터는 파일을 올리고 캐시를 비우기만 합니다. 출력의 계정 번호는 `<ACCOUNT>`로 가려지고, `URL  https://…/`로 시작하는 줄이 덱의 주소입니다.
 
 | 리소스 | 이름 |
 |---|---|

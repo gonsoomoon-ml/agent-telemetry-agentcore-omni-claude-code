@@ -249,9 +249,12 @@ def test_the_deck_plays_the_reel_the_build_names():
     lang = re.search(r'^VOICES = \{"(\w+)"', src, re.M).group(1)
     assert 'f"{reel_file(reel, lang)}-voice{ext}"' in src                  # the narrated reel's .mp4 and .srt
     name = template.replace("{reel}", reel).replace("{lang}", lang) + "-voice"
-    for text in (HTML, (REPO / "tests/test_links.py").read_text(), (REPO / "deck/README.md").read_text()):
+    texts = [(REPO / "tests/test_links.py").read_text(), (REPO / "deck/README.md").read_text()]
+    if "<video" in HTML:                                                    # set_links.py --video puts YouTube's player there
+        texts.append(HTML)
+        assert set(re.findall(r"video/([\w-]+)\.(?:mp4|vtt)", HTML)) == {name}
+    for text in texts:
         assert f"video/{name}.mp4" in text and f"video/{name}.vtt" in text
-    assert set(re.findall(r"video/([\w-]+)\.(?:mp4|vtt)", HTML)) == {name}
     readme = (REPO / "deck/README.md").read_text()                          # the copy and the .vtt come from the build's files
     assert f"demo_video/out/reels/{name}.mp4" in readme and f"demo_video/out/reels/{name}.srt" in readme
 
